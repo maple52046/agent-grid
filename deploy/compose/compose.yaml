@@ -6,6 +6,8 @@
 #     agentgrid-server admin create --username <name>
 #
 # The dashboard and API are then at http://<host>:${AGENTGRID_PORT:-18080}.
+name: agentgrid
+
 services:
   agentgrid-server:
     image: ghcr.io/maple52046/agentgrid-server:${AGENTGRID_VERSION:-latest}
