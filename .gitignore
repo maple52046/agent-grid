@@ -29,6 +29,20 @@ go.work.sum
 # env file
 .env
 
+# Build output
+/dist/
+
+# Dashboard dependencies and build output (built before the Go server)
+dashboard/node_modules/
+dashboard/dist/
+dashboard/test-results/
+dashboard/playwright-report/
+
+# Local SQLite databases
+*.db
+*.db-shm
+*.db-wal
+
 # Editor/IDE
 # .idea/
 # .vscode/

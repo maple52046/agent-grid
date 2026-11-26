@@ -1,0 +1,39 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - depguard
+    - errorlint
+    - misspell
+    - unconvert
+  settings:
+    depguard:
+      # The Clean Architecture dependency rule (docs/standards/architecture.md):
+      # inner layers may import only the standard library and layers further in.
+      rules:
+        domain:
+          list-mode: strict
+          files:
+            - "**/internal/domain/**/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/maple52046/agent-grid/internal/domain
+        app:
+          list-mode: strict
+          files:
+            - "**/internal/app/**/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/maple52046/agent-grid/internal/domain
+            - github.com/maple52046/agent-grid/internal/app
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  exclusions:
+    paths:
+      - dashboard/node_modules
