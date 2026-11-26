@@ -8,6 +8,17 @@ linters:
     - misspell
     - unconvert
   settings:
+    errcheck:
+      exclude-functions:
+        # Iteration errors surface through rows.Err(), which every loop checks.
+        - (*database/sql.Rows).Close
+        # Closing a fully handled HTTP response body has no actionable error.
+        - (io.ReadCloser).Close
+        # CLI output goes to the terminal or to a tabwriter whose Flush reports
+        # write errors.
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
     depguard:
       # The Clean Architecture dependency rule (docs/standards/architecture.md):
       # inner layers may import only the standard library and layers further in.
