@@ -1,0 +1,17 @@
+---
+description: Cursor Project 與 Cursor cloud agent 的 run 只在 self-hosted worker 上工作，不在 Cursor 的 cloud VM 上工作。
+alwaysApply: true
+---
+
+# Self-hosted Worker Only
+
+本規則只適用於 Cursor Project 與 Cursor cloud agent 的 run。在本機的 Cursor IDE 或 cursor-agent CLI
+執行時，你已經在自己的機器上：略過本規則，不需要確認所在位置。
+
+Cursor Project 的 agent（coordinator、worker、subagent）一律在 self-hosted worker 所在的機器上工作；
+禁止在 Cursor 的 cloud VM 上工作。
+
+- 工作包括讀取與修改 repository、執行指令、clone、下載、建置、測試、commit 與 push。
+- 派工時指定 self-hosted worker；可用的 worker 以 cursor-cloud 的 `list-self-hosted-workers` 查詢。
+- 動手前確認所在位置：cursor-cloud `run-info` 的 `usePrivateWorker` 為 `true` 才是 self-hosted worker。
+- 發現自己在 cloud VM 上時不動手，回報並請求改派到 self-hosted worker。

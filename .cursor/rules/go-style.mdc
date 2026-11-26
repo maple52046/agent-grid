@@ -1,0 +1,23 @@
+---
+description: When writing or modifying Go code, follow the project's style and architecture standards.
+globs: **/*.go
+alwaysApply: false
+---
+
+# Go Style & Architecture
+
+When writing or modifying Go code, follow:
+
+- [`docs/standards/go-style.md`](../../docs/standards/go-style.md):
+  Google Go Style distilled for this project: `gofmt` and `goimports` format,
+  `go vet` and `golangci-lint` lint, errors are returned last and wrapped with
+  `%w`, every exported identifier has a doc comment starting with its name,
+  interfaces are small and defined by their consumer, and tests use the
+  standard `testing` package.
+- [`docs/standards/architecture.md`](../../docs/standards/architecture.md): the
+  Clean Architecture dependency rule — dependencies point inward only; the
+  domain never depends on adapters, drivers, or frameworks; cross-layer work
+  goes through ports implemented in outer layers and wired at the composition
+  root.
+
+Validate with `gofmt -l .` (must print nothing), `go vet ./...`, `golangci-lint run`, and `go test ./...` before committing.
