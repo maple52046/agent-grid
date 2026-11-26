@@ -1,0 +1,107 @@
+# A managed agent: the agentgrid client and a command runtime in one pod.
+# The client pairs once with a one-time pairing token (create one in the
+# dashboard's Settings page) and keeps its credential on a volume, so pod
+# restarts do not need a new token. The pod opens no port and has no Service:
+# it only connects out to the server.
+#
+#   kubectl -n agentgrid create secret generic alice-pairing --from-literal=token=agp_...
+#   kubectl apply -f deploy/k8s/examples/alice-agent.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alice-agent
+  namespace: agentgrid
+data:
+  start.sh: |
+    #!/bin/sh
+    set -eu
+    if [ ! -f /config/config.json ]; then
+      agentgrid connect "$AGENTGRID_SERVER" --pairing_token_file /pairing/token --name "$(hostname)"
+    fi
+    if ! grep -q "\"name\": \"$AGENT_NAME\"" /config/config.json; then
+      agentgrid agent add --name "$AGENT_NAME" --description "$AGENT_DESCRIPTION" -- /bin/sh /scripts/agent.sh
+    fi
+    exec agentgrid run
+  agent.sh: |
+    #!/bin/sh
+    # The message arrives on stdin; stdout is the reply.
+    message=$(cat)
+    printf '%s answered from pod %s (%s): %s' "$AGENT_NAME" "$(hostname)" "$(uname -sr)" "$message"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: alice-agent-config
+  namespace: agentgrid
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 16Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alice-agent
+  namespace: agentgrid
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alice-agent
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: alice-agent
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: agent
+          image: ghcr.io/maple52046/agentgrid:latest
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "/scripts/start.sh"]
+          env:
+            - name: AGENTGRID_SERVER
+              value: http://agentgrid-server.agentgrid.svc:8080
+            - name: AGENT_NAME
+              value: alice-k8s
+            - name: AGENT_DESCRIPTION
+              value: Alice's agent running in Kubernetes
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: scripts
+              mountPath: /scripts
+            - name: pairing
+              mountPath: /pairing
+              readOnly: true
+      volumes:
+        - name: config
+          persistentVolumeClaim:
+            claimName: alice-agent-config
+        - name: scripts
+          configMap:
+            name: alice-agent
+        - name: pairing
+          secret:
+            secretName: alice-pairing
+            optional: true

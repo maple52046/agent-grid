@@ -1,0 +1,20 @@
+# For single-node clusters without a StorageClass: a hostPath volume for the
+# server's agentgrid-data claim. Replace NODE_PATH with a directory on the
+# node that uid 65532 can write (for example: mkdir -p NODE_PATH && chown
+# 65532:65532 NODE_PATH). Pods using it must run on that node.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: agentgrid-data
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: agentgrid
+    name: agentgrid-data
+  hostPath:
+    path: NODE_PATH
+    type: Directory

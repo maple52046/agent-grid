@@ -1,0 +1,69 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agentgrid-server
+  namespace: agentgrid
+  labels:
+    app.kubernetes.io/name: agentgrid-server
+spec:
+  # SQLite allows one writer and messages live in memory: run exactly one
+  # replica, and stop the old pod before the new one starts.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agentgrid-server
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agentgrid-server
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: server
+          image: ghcr.io/maple52046/agentgrid-server:latest
+          imagePullPolicy: IfNotPresent
+          args: ["serve"]
+          env:
+            - name: AGENTGRID_LISTEN_ADDR
+              value: ":8080"
+            - name: AGENTGRID_DB_PATH
+              value: /data/agentgrid.db
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: agentgrid-data

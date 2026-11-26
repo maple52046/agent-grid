@@ -1,0 +1,9 @@
+.git
+dist
+dashboard/node_modules
+dashboard/dist
+dashboard/test-results
+dashboard/playwright-report
+*.db
+*.db-shm
+*.db-wal

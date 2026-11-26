@@ -1,0 +1,14 @@
+# The SQLite database needs block or local storage mounted by one pod at a
+# time (ReadWriteOnce); network file systems such as NFS break SQLite's WAL
+# locking. On a cluster without a default StorageClass, bind it to a
+# PersistentVolume such as examples/hostpath-pv.yaml.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: agentgrid-data
+  namespace: agentgrid
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi

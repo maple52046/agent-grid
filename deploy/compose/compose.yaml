@@ -1,0 +1,24 @@
+# AgentGrid server with Docker Compose: one service and one volume for the
+# SQLite database. No message broker or other service is needed.
+#
+#   docker compose -f deploy/compose/compose.yaml up -d
+#   docker compose -f deploy/compose/compose.yaml exec agentgrid-server \
+#     agentgrid-server admin create --username <name>
+#
+# The dashboard and API are then at http://<host>:${AGENTGRID_PORT:-18080}.
+services:
+  agentgrid-server:
+    image: ghcr.io/maple52046/agentgrid-server:${AGENTGRID_VERSION:-latest}
+    build:
+      context: ../..
+      target: server
+    ports:
+      - "${AGENTGRID_PORT:-18080}:8080"
+    environment:
+      AGENTGRID_LOG_LEVEL: ${AGENTGRID_LOG_LEVEL:-info}
+    volumes:
+      - agentgrid-data:/data
+    restart: unless-stopped
+
+volumes:
+  agentgrid-data: {}
