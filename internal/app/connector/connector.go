@@ -18,7 +18,8 @@ import (
 type Hub interface {
 	StartSession(ctx context.Context, agentIDs []string) (SessionConfig, error)
 	Heartbeat(ctx context.Context, agentIDs []string) error
-	// Inbox claims messages; slots maps agent IDs to free capacity.
+	// Inbox claims messages; slots maps agent IDs to the most messages each
+	// runs at once. The server subtracts what it already handed out.
 	Inbox(ctx context.Context, slots map[string]int, wait time.Duration) ([]message.Message, error)
 	Start(ctx context.Context, messageID string) error
 	Reply(ctx context.Context, messageID string, r Result) error
@@ -70,23 +71,19 @@ type Connector struct {
 	log    *slog.Logger
 	now    func() time.Time
 
-	mu      sync.Mutex
-	running map[string]int
-	seen    map[string]time.Time
-	freed   chan struct{}
-	wg      sync.WaitGroup
+	mu   sync.Mutex
+	seen map[string]time.Time
+	wg   sync.WaitGroup
 }
 
 // New returns a Connector for agents.
 func New(hub Hub, agents []Agent, log *slog.Logger, now func() time.Time) *Connector {
 	c := &Connector{
-		hub:     hub,
-		agents:  make(map[string]Agent, len(agents)),
-		log:     log,
-		now:     now,
-		running: make(map[string]int),
-		seen:    make(map[string]time.Time),
-		freed:   make(chan struct{}, 1),
+		hub:    hub,
+		agents: make(map[string]Agent, len(agents)),
+		log:    log,
+		now:    now,
+		seen:   make(map[string]time.Time),
 	}
 	for _, a := range agents {
 		if a.Concurrency <= 0 {
@@ -158,18 +155,14 @@ func (c *Connector) serve(ctx context.Context, ids []string, cfg SessionConfig) 
 			}
 		}
 	}()
+	// The poll always lists every agent with its full concurrency: the server
+	// knows which messages are still running, so an agent at capacity does not
+	// have to wait for the next poll once one of them finishes.
+	slots := make(map[string]int, len(c.agents))
+	for id, a := range c.agents {
+		slots[id] = a.Concurrency
+	}
 	for {
-		slots := c.freeSlots()
-		if len(slots) == 0 {
-			select {
-			case <-sctx.Done():
-				return sctx.Err()
-			case err := <-hbErr:
-				return err
-			case <-c.freed:
-				continue
-			}
-		}
 		msgs, err := c.hub.Inbox(sctx, slots, cfg.LongPoll)
 		if err != nil {
 			return err
@@ -183,18 +176,6 @@ func (c *Connector) serve(ctx context.Context, ids []string, cfg SessionConfig) 
 			c.launch(ctx, m)
 		}
 	}
-}
-
-func (c *Connector) freeSlots() map[string]int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	slots := make(map[string]int)
-	for id, a := range c.agents {
-		if n := a.Concurrency - c.running[id]; n > 0 {
-			slots[id] = n
-		}
-	}
-	return slots
 }
 
 // seenRetention bounds how long claimed message IDs are remembered for
@@ -218,25 +199,13 @@ func (c *Connector) launch(ctx context.Context, m message.Message) {
 			delete(c.seen, id)
 		}
 	}
-	c.running[a.ID]++
 	c.mu.Unlock()
 
 	c.wg.Add(1)
 	go func() {
 		defer c.wg.Done()
-		defer c.release(a.ID)
 		c.handle(ctx, a, m)
 	}()
-}
-
-func (c *Connector) release(agentID string) {
-	c.mu.Lock()
-	c.running[agentID]--
-	c.mu.Unlock()
-	select {
-	case c.freed <- struct{}{}:
-	default:
-	}
 }
 
 func (c *Connector) handle(ctx context.Context, a Agent, m message.Message) {

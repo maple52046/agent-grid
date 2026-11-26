@@ -98,7 +98,7 @@ func TestEvictDropsOldAndOverBudget(t *testing.T) {
 	if _, ok := s.Get("0"); ok {
 		t.Error("message finished before the cutoff was not evicted")
 	}
-	s.Evict(t0, 10)
+	s.Evict(t0, msg("x", "a").Size()+10)
 	if _, ok := s.Get("1"); ok {
 		t.Error("oldest message beyond the byte budget was not evicted")
 	}

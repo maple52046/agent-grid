@@ -234,9 +234,11 @@ func (s *Service) Get(ctx context.Context, p account.Principal, id string, wait 
 }
 
 // Inbox claims messages for p's client. slots maps each agent the client
-// serves to how many more messages it can run now. When nothing is queued,
-// Inbox waits up to wait (capped at the long-poll limit) for work and then
-// returns what it could claim, possibly nothing.
+// serves to the most messages the client runs for it at once; the server
+// counts what is already in flight, so a long poll can stay open while an
+// agent is at capacity and still claim the moment a message finishes. When
+// nothing can be claimed, Inbox waits up to wait (capped at the long-poll
+// limit) and then returns what it could claim, possibly nothing.
 func (s *Service) Inbox(ctx context.Context, p account.Principal, slots map[string]int, wait time.Duration) ([]message.Message, error) {
 	if p.ClientID == "" {
 		return nil, problem.Forbidden("a client credential is required")
@@ -253,7 +255,8 @@ func (s *Service) Inbox(ctx context.Context, p account.Principal, slots map[stri
 		var out []message.Message
 		now := s.now()
 		for _, id := range ids {
-			out = append(out, s.store.Claim(id, p.ClientID, min(slots[id], s.limits.ConcurrencyPerAgent), s.limits.ConcurrencyPerAgent, now)...)
+			limit := min(slots[id], s.limits.ConcurrencyPerAgent)
+			out = append(out, s.store.Claim(id, p.ClientID, limit, limit, now)...)
 		}
 		return out
 	}
@@ -319,7 +322,7 @@ const maxErrorMessageLength = 4096
 // finishes the message as timed out.
 func (s *Service) Reply(_ context.Context, p account.Principal, id string, r Reply) error {
 	late := false
-	_, err := s.store.Update(id, func(m *message.Message) error {
+	m, err := s.store.Update(id, func(m *message.Message) error {
 		if m.ClientID != p.ClientID || p.ClientID == "" {
 			return problem.NotFound("message")
 		}
@@ -357,6 +360,8 @@ func (s *Service) Reply(_ context.Context, p account.Principal, id string, r Rep
 		return s.mapStoreErr(err)
 	}
 	s.bus.NotifyFinished(id)
+	// The finished message freed a slot; a long poll may claim the next one.
+	s.bus.NotifyInbox(m.ReceiverAgentID)
 	if late {
 		return problem.New(problem.KindConflict, message.CodeTimeout, "the reply arrived after the deadline")
 	}
@@ -405,6 +410,9 @@ func (s *Service) Sweep() {
 		})
 		if err == nil {
 			s.bus.NotifyFinished(m.ID)
+			if prev.InFlight() {
+				s.bus.NotifyInbox(m.ReceiverAgentID)
+			}
 		}
 	}
 	s.store.Evict(now.Add(-s.limits.ResultRetention), s.limits.ResultBudgetBytes)

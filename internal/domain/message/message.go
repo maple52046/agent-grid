@@ -99,8 +99,14 @@ type Message struct {
 	FinishedAt    time.Time
 }
 
-// Size returns the bytes the message's content and reply hold in memory.
-func (m Message) Size() int { return len(m.Content) + len(m.Reply) }
+// overheadBytes approximates the memory a message holds besides its texts
+// (IDs, references, timestamps), so that budgets also bound many tiny messages.
+const overheadBytes = 512
+
+// Size returns the approximate memory the message holds.
+func (m Message) Size() int {
+	return overheadBytes + len(m.Content) + len(m.Reply) + len(m.ErrorMessage)
+}
 
 // Limits bounds concurrency, queue depth, timing, and sizes.
 type Limits struct {
