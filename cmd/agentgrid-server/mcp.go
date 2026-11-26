@@ -3,7 +3,15 @@ package main
 import (
 	"log/slog"
 	"net/http"
+
+	"github.com/maple52046/agent-grid/internal/adapter/mcptools"
 )
 
-// newMCPHandler returns the MCP endpoint, or nil while MCP is not built in.
-func newMCPHandler(_ *services, _ string, _ *slog.Logger) http.Handler { return nil }
+// newMCPHandler returns the /mcp endpoint.
+func newMCPHandler(svc *services, version string, _ *slog.Logger) http.Handler {
+	return mcptools.NewHandler(svc.accounts, &mcptools.ServerBackend{
+		Registry:  svc.registry,
+		Channels:  svc.channels,
+		Messaging: svc.messaging,
+	}, version)
+}

@@ -18,6 +18,7 @@ import (
 
 	"github.com/maple52046/agent-grid/internal/adapter/argonhash"
 	"github.com/maple52046/agent-grid/internal/adapter/httpapi"
+	"github.com/maple52046/agent-grid/internal/adapter/mcptools"
 	"github.com/maple52046/agent-grid/internal/adapter/memstate"
 	"github.com/maple52046/agent-grid/internal/adapter/secret"
 	"github.com/maple52046/agent-grid/internal/adapter/serverapi"
@@ -68,6 +69,7 @@ func newHarness(t *testing.T, tune func(*message.Limits)) *harness {
 	api := httpapi.New(httpapi.Config{
 		Accounts: acc, Registry: reg, Channels: ch, Messaging: msg,
 		Ready: db.Ping, Version: "test", SessionTTL: time.Hour, Log: log, Now: now,
+		MCP: mcptools.NewHandler(acc, &mcptools.ServerBackend{Registry: reg, Channels: ch, Messaging: msg}, "test"),
 	})
 	srv := httptest.NewServer(api)
 	t.Cleanup(func() {
