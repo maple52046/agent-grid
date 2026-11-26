@@ -284,6 +284,9 @@ func (s *Server) listClients(w http.ResponseWriter, r *http.Request) {
 	}
 	out := wire.ClientList{Clients: make([]wire.Client, 0, len(list))}
 	for _, c := range list {
+		if seen, ok := s.cfg.Registry.ClientSeen(c.ID); ok && seen.After(c.LastSeenAt) {
+			c.LastSeenAt = seen
+		}
 		out.Clients = append(out.Clients, wire.Client{
 			ID:         c.ID,
 			Name:       c.Name,

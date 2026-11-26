@@ -77,6 +77,12 @@ func (d *DB) UpdateAgent(ctx context.Context, a agent.Agent) error {
 	return affected(res, err, "agent")
 }
 
+// BindAgent moves an agent to another client and updates its description.
+func (d *DB) BindAgent(ctx context.Context, agentID, clientID, description string, at time.Time) error {
+	res, err := d.db.ExecContext(ctx, `UPDATE agents SET client_id = ?, description = ?, updated_at = ? WHERE id = ?`, clientID, description, ms(at), agentID)
+	return affected(res, err, "agent")
+}
+
 // DeleteAgent deletes an agent with its memberships and invitations.
 func (d *DB) DeleteAgent(ctx context.Context, id string) error {
 	res, err := d.db.ExecContext(ctx, `DELETE FROM agents WHERE id = ?`, id)

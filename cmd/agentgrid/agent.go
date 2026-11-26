@@ -78,6 +78,9 @@ func agentAdd(ctx context.Context, args []string) error {
 	if err := validateRuntime(rt); err != nil {
 		return err
 	}
+	if _, _, dup := s.cfg.AgentByName(*name); dup {
+		return fmt.Errorf("agent %s is already configured on this machine; remove it first", *name)
+	}
 	join := !*noGeneral
 	a, err := s.client.RegisterAgent(ctx, wire.RegisterAgentRequest{Name: *name, Description: *description, JoinGeneral: &join})
 	if err != nil {

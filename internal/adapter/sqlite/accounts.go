@@ -206,6 +206,12 @@ func (d *DB) UpdateClientInfo(ctx context.Context, clientID string, info account
 	return err
 }
 
+// TouchClient records a client's last contact.
+func (d *DB) TouchClient(ctx context.Context, clientID string, seen time.Time) error {
+	_, err := d.db.ExecContext(ctx, `UPDATE clients SET last_seen_at = ? WHERE id = ?`, ms(seen), clientID)
+	return err
+}
+
 // CreatePairingToken inserts t.
 func (d *DB) CreatePairingToken(ctx context.Context, t account.PairingToken) error {
 	_, err := d.db.ExecContext(ctx, `INSERT INTO pairing_tokens (id, user_id, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)`,

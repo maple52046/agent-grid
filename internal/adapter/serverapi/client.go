@@ -217,6 +217,12 @@ func (c *Client) GetMessage(ctx context.Context, id string, wait time.Duration) 
 	return out, err
 }
 
+// RevokeClient revokes a client credential.
+func (c *Client) RevokeClient(ctx context.Context, id string) error {
+	_, err := c.do(ctx, http.MethodDelete, "/api/v1/clients/"+url.PathEscape(id), nil, nil, nil, requestTimeout)
+	return err
+}
+
 // Disconnect takes this client's agents offline at once.
 func (c *Client) Disconnect(ctx context.Context) error {
 	_, err := c.do(ctx, http.MethodPost, "/api/v1/client/disconnect", nil, struct{}{}, nil, requestTimeout)

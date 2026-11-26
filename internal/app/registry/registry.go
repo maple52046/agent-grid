@@ -23,7 +23,11 @@ type Store interface {
 	DeleteAgent(ctx context.Context, id string) error
 	ListAgents(ctx context.Context, f Filter) ([]agent.Agent, error)
 	TouchAgents(ctx context.Context, ids []string, at time.Time) error
+	// BindAgent moves an agent to another client and updates its description.
+	BindAgent(ctx context.Context, agentID, clientID, description string, at time.Time) error
+	ClientByID(ctx context.Context, id string) (account.Client, error)
 	UpdateClientInfo(ctx context.Context, clientID string, info account.ClientInfo, seen time.Time) error
+	TouchClient(ctx context.Context, clientID string, seen time.Time) error
 }
 
 // Filter selects agents to list. Zero fields do not filter.
@@ -102,6 +106,9 @@ func (s *Service) ClientOnline(id string) bool {
 	return ok && agent.Online(seen, s.now(), s.offlineAfter)
 }
 
+// ClientSeen returns when the client was last seen in this server's lifetime.
+func (s *Service) ClientSeen(id string) (time.Time, bool) { return s.presence.ClientSeen(id) }
+
 // Registration describes an agent to register.
 type Registration struct {
 	Name        string
@@ -109,7 +116,10 @@ type Registration struct {
 	JoinDefault bool
 }
 
-// Register registers an agent for the client p connects with.
+// Register registers an agent for the client p connects with. When p already
+// has an agent with that name whose client was revoked or deleted, as after
+// reconnecting a machine, the agent moves to the new client and keeps its
+// channels instead of failing with a taken name.
 func (s *Service) Register(ctx context.Context, p account.Principal, in Registration) (Status, error) {
 	if p.ClientID == "" {
 		return Status{}, problem.Forbidden("agents are registered by a connected client")
@@ -131,10 +141,31 @@ func (s *Service) Register(ctx context.Context, p account.Principal, in Registra
 		CreatedAt:     now,
 		UpdatedAt:     now,
 	}
-	if err := s.store.CreateAgent(ctx, a, in.JoinDefault); err != nil {
+	err := s.store.CreateAgent(ctx, a, in.JoinDefault)
+	if problem.CodeOf(err) != agent.CodeNameTaken {
+		if err != nil {
+			return Status{}, err
+		}
+		return s.status(a, now), nil
+	}
+	existing, lookupErr := s.store.AgentByName(ctx, p.Username, in.Name)
+	if lookupErr != nil {
+		return Status{}, lookupErr
+	}
+	if existing.ClientID != "" && existing.ClientID != p.ClientID {
+		c, cerr := s.store.ClientByID(ctx, existing.ClientID)
+		if cerr != nil && problem.KindOf(cerr) != problem.KindNotFound {
+			return Status{}, cerr
+		}
+		if cerr == nil && !c.Revoked() {
+			return Status{}, err
+		}
+	}
+	if err := s.store.BindAgent(ctx, existing.ID, p.ClientID, in.Description, now); err != nil {
 		return Status{}, err
 	}
-	return s.status(a, now), nil
+	existing.ClientID, existing.Description, existing.UpdatedAt = p.ClientID, in.Description, now
+	return s.status(existing, now), nil
 }
 
 // Resolve returns the agent ref names, by ID or "<username>/<name>", without
@@ -329,7 +360,13 @@ func (s *Service) Heartbeat(ctx context.Context, p account.Principal, agentIDs [
 	}
 	now := s.now()
 	s.presence.Touch(p.ClientID, agentIDs, now)
-	return s.persistLastSeen(ctx, agentIDs, now)
+	if err := s.persistLastSeen(ctx, agentIDs, now); err != nil {
+		return err
+	}
+	if s.due("client:"+p.ClientID, now) {
+		return s.store.TouchClient(ctx, p.ClientID, now)
+	}
+	return nil
 }
 
 // ServedAgents returns the agents the client declared in its session.
@@ -371,19 +408,28 @@ func (s *Service) checkClientAgents(ctx context.Context, p account.Principal, id
 }
 
 func (s *Service) persistLastSeen(ctx context.Context, ids []string, now time.Time) error {
-	s.mu.Lock()
 	var due []string
 	for _, id := range ids {
-		if now.Sub(s.persisted[id]) >= lastSeenPersistInterval {
+		if s.due(id, now) {
 			due = append(due, id)
-			s.persisted[id] = now
 		}
 	}
-	s.mu.Unlock()
 	if len(due) == 0 {
 		return nil
 	}
 	return s.store.TouchAgents(ctx, due, now)
+}
+
+// due reports whether key's last-seen time should be written now, and if so
+// records the write.
+func (s *Service) due(key string, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if now.Sub(s.persisted[key]) < lastSeenPersistInterval {
+		return false
+	}
+	s.persisted[key] = now
+	return true
 }
 
 func subset(xs, of []string) bool {

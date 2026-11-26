@@ -525,6 +525,54 @@ func TestUserManagementNeedsAdminSession(t *testing.T) {
 	}
 }
 
+func TestReconnectedClientTakesOverItsAgents(t *testing.T) {
+	h := newHarness(t, nil)
+	h.user("alice", account.RoleUser)
+	h.user("bob", account.RoleUser)
+	ctx := context.Background()
+	first := h.client("alice")
+	a := h.agent(first, "planner", false)
+	ab := h.browser("alice")
+	var ch wire.Channel
+	h.call(ab, http.MethodPost, "/api/v1/channels", wire.CreateChannelRequest{Slug: "lab"}, &ch)
+	h.call(ab, http.MethodPost, "/api/v1/channels/"+ch.ID+"/members", wire.AddMemberRequest{Agent: a.ID}, nil)
+
+	// While the first client's credential is valid, the name stays taken.
+	second := h.client("alice")
+	if _, err := second.RegisterAgent(ctx, wire.RegisterAgentRequest{Name: "planner"}); problem.CodeOf(err) != "agent_name_taken" {
+		t.Fatalf("register over an active client = %v, want agent_name_taken", err)
+	}
+	me, err := first.Me(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.RevokeClient(ctx, me.ClientID); err != nil {
+		t.Fatalf("revoke = %v", err)
+	}
+	moved, err := second.RegisterAgent(ctx, wire.RegisterAgentRequest{Name: "planner", Description: "moved"})
+	if err != nil {
+		t.Fatalf("register after revoke = %v", err)
+	}
+	if moved.ID != a.ID || moved.Description != "moved" {
+		t.Errorf("register after revoke = %s %q, want the same agent %s with the new description", moved.ID, moved.Description, a.ID)
+	}
+	// The agent keeps its channel and is served by the new client.
+	bob := h.client("bob")
+	b := h.agent(bob, "coder", false)
+	h.call(ab, http.MethodPost, "/api/v1/channels/"+ch.ID+"/members", wire.AddMemberRequest{Agent: b.ID}, nil)
+	bb := h.browser("bob")
+	var invs wire.InvitationList
+	h.call(bb, http.MethodGet, "/api/v1/invitations?status=pending", nil, &invs)
+	for _, inv := range invs.Invitations {
+		h.call(bb, http.MethodPost, "/api/v1/invitations/"+inv.ID+"/accept", nil, nil)
+	}
+	h.serve(second, echo("moved: "), moved)
+	m := sendAndWait(t, bob, wire.SendMessageRequest{Channel: "alice/lab", From: b.ID, To: "alice/planner", Content: "hi"})
+	if m.Status != "completed" || m.Reply != "moved: hi" {
+		t.Errorf("message to the moved agent = %s %q, want completed %q", m.Status, m.Reply, "moved: hi")
+	}
+}
+
 func exchangeCredential(t *testing.T, h *harness, username string) string {
 	t.Helper()
 	cred, err := serverapi.New(h.srv.URL, "", h.srv.Client()).Exchange(context.Background(), wire.ExchangeRequest{Username: username, Password: password(username)})

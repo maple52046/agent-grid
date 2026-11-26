@@ -37,7 +37,8 @@ func connect(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if old, err := localconfig.Load(dir); err == nil && old.Credential != "" && !*force {
+	old, oldErr := localconfig.Load(dir)
+	if oldErr == nil && old.Credential != "" && !*force {
 		return fmt.Errorf("already connected to %s as %s; pass --force to replace the connection", old.Server, old.Username)
 	}
 	if *tokenFile != "" {
@@ -72,6 +73,9 @@ func connect(ctx context.Context, args []string) error {
 		return err
 	}
 	cfg := localconfig.Config{Server: server, ClientID: cred.ClientID, Credential: cred.Credential, Username: cred.Username, CAFile: *caFile}
+	if oldErr == nil && old.Credential != "" && old.Server == server && old.Username == cred.Username {
+		cfg.Agents = moveAgents(ctx, cl, old, cred.Credential)
+	}
 	if err := localconfig.Save(dir, cfg); err != nil {
 		return err
 	}
@@ -117,6 +121,29 @@ func pairWithCode(ctx context.Context, cl *serverapi.Client, info wire.ClientInf
 			return wire.Credential{}, fmt.Errorf("the pairing %s; run connect again", res.Status)
 		}
 	}
+}
+
+// moveAgents carries the agents of a replaced connection over to the new
+// credential: it revokes the old credential, which nothing else holds, and
+// registers each agent again, which moves it to the new client with its
+// channels. Agents that cannot move are reported and dropped.
+func moveAgents(ctx context.Context, cl *serverapi.Client, old localconfig.Config, credential string) []localconfig.Agent {
+	if err := cl.WithCredential(old.Credential).RevokeClient(ctx, old.ClientID); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: could not revoke the previous credential (%v); revoke it in the dashboard\n", err)
+	}
+	next := cl.WithCredential(credential)
+	var moved []localconfig.Agent
+	for _, a := range old.Agents {
+		join := true
+		reg, err := next.RegisterAgent(ctx, wire.RegisterAgentRequest{Name: a.Name, Description: a.Description, JoinGeneral: &join})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "warning: agent %s was not moved to the new connection: %v\n", a.Name, err)
+			continue
+		}
+		a.ID = reg.ID
+		moved = append(moved, a)
+	}
+	return moved
 }
 
 // normalizeURL defaults the scheme to http and drops a trailing slash.
