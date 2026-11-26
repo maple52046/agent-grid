@@ -8,7 +8,7 @@ SERVER_PLATFORMS := linux/amd64 linux/arm64
 
 GOLANGCI_LINT ?= $(shell command -v golangci-lint 2>/dev/null || echo $(HOME)/go/bin/golangci-lint)
 
-.PHONY: all check fmt-check vet lint test test-race build cross-build dashboard dashboard-check clean
+.PHONY: all check fmt-check vet lint test test-race build cross-build dashboard dashboard-check dashboard-e2e clean
 
 all: check build
 
@@ -36,7 +36,12 @@ dashboard:
 	cd dashboard && npm ci && npm run build
 
 dashboard-check:
-	cd dashboard && npx tsc -b && npx eslint . && npx prettier --check . && npx vitest run
+	cd dashboard && npx tsc -b && npm run lint && npm run format:check && npm test
+
+# Playwright against the real server with the dashboard embedded; needs
+# `npx playwright install chromium` once.
+dashboard-e2e: build
+	cd dashboard && npm run e2e
 
 build:
 	CGO_ENABLED=0 go build $(GOFLAGS_BUILD) -o $(DIST)/agentgrid-server ./cmd/agentgrid-server
