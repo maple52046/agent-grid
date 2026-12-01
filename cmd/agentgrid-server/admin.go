@@ -28,7 +28,7 @@ func admin(ctx context.Context, args []string) error {
 	}
 	fs := newFlagSet("admin create")
 	dbPath := fs.String("db_path", "agentgrid.db", "SQLite database file")
-	username := fs.FlagSet.String("username", "", "username of the new admin")
+	username := fs.FlagSet.String("username", "", "username of the new admin: 2 to 12 letters or digits, stored lowercase; it prefixes the admin's agents and channels and cannot be changed later")
 	display := fs.FlagSet.String("display_name", "", "display name")
 	fromStdin := fs.FlagSet.Bool("password_stdin", false, "read the password from standard input instead of prompting")
 	if err := fs.parse(args[1:]); err != nil {

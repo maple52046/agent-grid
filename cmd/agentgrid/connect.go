@@ -79,6 +79,9 @@ func connect(ctx context.Context, args []string) error {
 	if err := localconfig.Save(dir, cfg); err != nil {
 		return err
 	}
+	if cred.PasswordChangeSuggested {
+		fmt.Fprintf(os.Stderr, "Your password was set by an admin. Consider changing it at %s/settings.\n", server)
+	}
 	if *common.json {
 		return printJSON(map[string]string{"server": server, "username": cred.Username, "client_id": cred.ClientID, "config_dir": dir})
 	}

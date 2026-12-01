@@ -34,6 +34,7 @@ type serveFlags struct {
 	secureCookies *bool
 	logLevel      *string
 	sessionTTL    *time.Duration
+	allowSignup   *bool
 	limitFlags    struct {
 		concurrency, pending, maxRequest, maxResult, resultBudget *int
 		timeout, maxTimeout, longPoll, heartbeat, offline, retain *time.Duration
@@ -50,6 +51,7 @@ func newServeFlags(fs *flagSet) *serveFlags {
 		secureCookies: fs.Bool("secure_cookies", false, "mark session cookies Secure (set behind an HTTPS proxy)"),
 		logLevel:      fs.String("log_level", "info", "debug, info, warn, or error"),
 		sessionTTL:    fs.Duration("session_ttl", accounts.DefaultConfig().SessionTTL, "dashboard session lifetime"),
+		allowSignup:   fs.Bool("allow_signup", false, "default for self sign-up; an admin's choice in the dashboard overrides it"),
 	}
 	lf := &f.limitFlags
 	lf.concurrency = fs.Int("concurrency_per_agent", d.ConcurrencyPerAgent, "messages an agent runs at once")
@@ -114,7 +116,7 @@ type services struct {
 	messaging *messaging.Service
 }
 
-func compose(ctx context.Context, dbPath string, limits message.Limits, sessionTTL time.Duration, log *slog.Logger) (*services, error) {
+func compose(ctx context.Context, dbPath string, limits message.Limits, accCfg accounts.Config, log *slog.Logger) (*services, error) {
 	db, err := sqlite.Open(ctx, dbPath, true)
 	if err != nil {
 		return nil, err
@@ -125,8 +127,6 @@ func compose(ctx context.Context, dbPath string, limits message.Limits, sessionT
 		return nil, err
 	}
 	now := time.Now
-	accCfg := accounts.DefaultConfig()
-	accCfg.SessionTTL = sessionTTL
 	acc := accounts.NewService(db, memstate.NewPairings(), argonhash.New(argonhash.DefaultParams()), secret.Source{}, now, accCfg)
 	reg := registry.NewService(db, memstate.NewPresence(), secret.NewID, now, limits.OfflineAfter)
 	ch := channels.NewService(db, reg, secret.NewID, now)
@@ -159,11 +159,17 @@ func serve(ctx context.Context, args []string) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	svc, err := compose(ctx, *f.dbPath, limits, *f.sessionTTL, log)
+	accCfg := accounts.DefaultConfig()
+	accCfg.SessionTTL = *f.sessionTTL
+	accCfg.AllowSignup = *f.allowSignup
+	svc, err := compose(ctx, *f.dbPath, limits, accCfg, log)
 	if err != nil {
 		return err
 	}
 	defer svc.close()
+	if err := logSignupPolicy(ctx, svc.accounts, log); err != nil {
+		return err
+	}
 
 	handler := httpapi.New(httpapi.Config{
 		Accounts:      svc.accounts,
@@ -220,6 +226,24 @@ func serve(ctx context.Context, args []string) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// logSignupPolicy records whether self sign-up is open and who decided, since
+// an admin's choice in the dashboard outlasts the --allow_signup flag.
+func logSignupPolicy(ctx context.Context, acc *accounts.Service, log *slog.Logger) error {
+	pol, err := acc.SignupPolicy(ctx)
+	if err != nil {
+		return err
+	}
+	source := "deployment default (--allow_signup)"
+	if pol.Overridden {
+		source = "set by admin " + pol.UpdatedBy + " in the dashboard"
+	}
+	log.Info("self sign-up", "enabled", pol.Enabled, "source", source)
+	if pol.Enabled {
+		log.Warn("self sign-up is open: anyone who reaches the server can create an account, and new users' agents join the general channel")
+	}
+	return nil
 }
 
 func loopback(addr net.Addr) bool {

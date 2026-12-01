@@ -75,12 +75,14 @@ func ValidateDescription(d string) error {
 	return nil
 }
 
-// ParseName splits a channel name into namespace and slug.
+// ParseName splits a channel name into namespace and slug. The namespace is a
+// username, so it is normalized like one.
 func ParseName(name string) (namespace, slug string, err error) {
 	ns, s, found := strings.Cut(strings.TrimSpace(name), "/")
 	if !found {
 		ns, s = "", ns
 	}
+	ns = account.NormalizeUsername(ns)
 	if found && ns == "" {
 		return "", "", problem.Invalid(CodeInvalidName, "channel name %q has an empty prefix", name)
 	}

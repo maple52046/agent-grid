@@ -34,6 +34,8 @@ type ServerInfo struct {
 	Version string    `json:"version"`
 	Time    time.Time `json:"time"`
 	Limits  Limits    `json:"limits"`
+	// SignupEnabled reports whether people may create their own accounts.
+	SignupEnabled bool `json:"signup_enabled"`
 }
 
 // User is a user account.
@@ -51,12 +53,40 @@ type Me struct {
 	User User `json:"user"`
 	// ClientID is set when the request used a client credential.
 	ClientID string `json:"client_id,omitempty"`
+	// PasswordChangeSuggested is set while the user's password is one an
+	// admin chose.
+	PasswordChangeSuggested bool `json:"password_change_suggested"`
 }
 
 // LoginRequest signs in to the dashboard.
 type LoginRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+}
+
+// SignupRequest creates an account for the person sending it.
+type SignupRequest struct {
+	Username    string `json:"username"`
+	Password    string `json:"password"`
+	DisplayName string `json:"display_name"`
+}
+
+// SignupSettings is the self sign-up policy as admins see it.
+type SignupSettings struct {
+	Enabled bool `json:"enabled"`
+	// Default is the deployment's setting, which applies while Source is
+	// "default".
+	Default bool `json:"default"`
+	// Source is "default" or "admin".
+	Source string `json:"source"`
+	// UpdatedBy and UpdatedAt are set when Source is "admin".
+	UpdatedBy string     `json:"updated_by,omitempty"`
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+}
+
+// SetSignupRequest opens or closes self sign-up.
+type SetSignupRequest struct {
+	Enabled bool `json:"enabled"`
 }
 
 // CreateUserRequest creates a user.
@@ -157,6 +187,9 @@ type Credential struct {
 	ClientID   string `json:"client_id"`
 	Credential string `json:"credential"`
 	Username   string `json:"username"`
+	// PasswordChangeSuggested is set when the password used was one an
+	// admin chose.
+	PasswordChangeSuggested bool `json:"password_change_suggested,omitempty"`
 }
 
 // Client is a connected client.

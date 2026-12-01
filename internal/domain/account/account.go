@@ -4,7 +4,9 @@ package account
 
 import (
 	"regexp"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/maple52046/agent-grid/internal/domain/problem"
 )
@@ -31,16 +33,20 @@ type User struct {
 	PasswordHash string
 	// DisabledAt is zero while the user is enabled.
 	DisabledAt time.Time
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	// PasswordChangeSuggested is set while the password is one an admin chose,
+	// so the dashboard suggests replacing it at the next sign-in.
+	PasswordChangeSuggested bool
+	CreatedAt               time.Time
+	UpdatedAt               time.Time
 }
 
 // Disabled reports whether the user may no longer sign in or connect clients.
 func (u User) Disabled() bool { return !u.DisabledAt.IsZero() }
 
-// usernamePattern keeps usernames usable as a channel-name prefix: no "/",
-// no "@" (they are not e-mail addresses), and no "." to keep names flat.
-var usernamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,31}$`)
+// usernamePattern applies after NormalizeUsername. Usernames prefix agent and
+// channel names, which are lowercase, so they are stored lowercase too.
+// Usernames cannot be changed once created.
+var usernamePattern = regexp.MustCompile(`^[a-z0-9]{2,12}$`)
 
 // reservedNames are names of system channels and of future namespace kinds,
 // which would make channel names ambiguous if users could claim them.
@@ -60,18 +66,32 @@ const (
 	CodeWeakPassword    = "weak_password"
 	CodeUsernameTaken   = "username_taken"
 	CodeInvalidRole     = "invalid_role"
+	CodeSignupDisabled  = "signup_disabled"
 )
 
-// Password length bounds. The upper bound caps hashing cost per request.
+// Password policy for new passwords, counted in characters.
 const (
-	MinPasswordLength = 8
-	MaxPasswordLength = 256
+	MinPasswordChars = 6
+	MaxPasswordChars = 36
+	// MinPasswordKinds is how many of digits, uppercase letters, lowercase
+	// letters, and symbols a new password must mix.
+	MinPasswordKinds = 2
 )
 
-// ValidateUsername reports whether name is a well-formed, unreserved username.
+// MaxPasswordBytes bounds any password the server hashes, including at sign-in,
+// to cap hashing cost per request. It is looser than the policy for new
+// passwords so that passwords set under an earlier policy keep working.
+const MaxPasswordBytes = 256
+
+// NormalizeUsername returns the stored form of a username as typed: trimmed
+// and lowercase, so "Alice" and "alice" name the same user.
+func NormalizeUsername(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
+
+// ValidateUsername reports whether name, already normalized, is a well-formed,
+// unreserved username.
 func ValidateUsername(name string) error {
 	if !usernamePattern.MatchString(name) {
-		return problem.Invalid(CodeInvalidUsername, "username must match %s", usernamePattern)
+		return problem.Invalid(CodeInvalidUsername, "username must be 2 to 12 letters or digits")
 	}
 	if reservedNames[name] {
 		return problem.Invalid(CodeReservedName, "username %q is reserved", name)
@@ -79,12 +99,59 @@ func ValidateUsername(name string) error {
 	return nil
 }
 
-// ValidatePassword reports whether pw satisfies the length policy.
+// ValidatePassword reports whether pw satisfies the policy for new passwords.
 func ValidatePassword(pw string) error {
-	if len(pw) < MinPasswordLength || len(pw) > MaxPasswordLength {
-		return problem.Invalid(CodeWeakPassword, "password must be %d to %d bytes long", MinPasswordLength, MaxPasswordLength)
+	if n := utf8.RuneCountInString(pw); n < MinPasswordChars || n > MaxPasswordChars {
+		return problem.Invalid(CodeWeakPassword, "password must be %d to %d characters long", MinPasswordChars, MaxPasswordChars)
+	}
+	if passwordKinds(pw) < MinPasswordKinds {
+		return problem.Invalid(CodeWeakPassword, "password must mix at least %d of digits, uppercase letters, lowercase letters, and symbols", MinPasswordKinds)
 	}
 	return nil
+}
+
+// passwordKinds counts which of digits, uppercase ASCII letters, lowercase
+// ASCII letters, and symbols (every other character) pw contains.
+func passwordKinds(pw string) int {
+	var digit, upper, lower, symbol int
+	for _, r := range pw {
+		switch {
+		case r >= '0' && r <= '9':
+			digit = 1
+		case r >= 'A' && r <= 'Z':
+			upper = 1
+		case r >= 'a' && r <= 'z':
+			lower = 1
+		default:
+			symbol = 1
+		}
+	}
+	return digit + upper + lower + symbol
+}
+
+// Setting is a server-wide option an admin set in the dashboard.
+type Setting struct {
+	Key   string
+	Value string
+	// UpdatedBy is the ID of the admin who set it; UpdatedByUsername is that
+	// admin's username, empty once the admin is deleted.
+	UpdatedBy         string
+	UpdatedByUsername string
+	UpdatedAt         time.Time
+}
+
+// SignupPolicy says whether people may create their own accounts and where
+// that answer comes from.
+type SignupPolicy struct {
+	Enabled bool
+	// Default is the deployment's setting, which applies until an admin
+	// chooses otherwise.
+	Default bool
+	// Overridden is set when an admin's choice replaces Default; UpdatedBy
+	// (a username) and UpdatedAt then record who chose and when.
+	Overridden bool
+	UpdatedBy  string
+	UpdatedAt  time.Time
 }
 
 // Principal is the authenticated identity behind a request.

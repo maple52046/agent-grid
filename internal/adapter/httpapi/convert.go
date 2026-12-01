@@ -38,6 +38,20 @@ func userWire(u account.User) wire.User {
 	return wire.User{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: string(u.Role), Disabled: u.Disabled(), CreatedAt: u.CreatedAt.UTC()}
 }
 
+// meWire describes the signed-in user u to that user, who alone sees whether
+// a password change is suggested.
+func meWire(u account.User, clientID string) wire.Me {
+	return wire.Me{User: userWire(u), ClientID: clientID, PasswordChangeSuggested: u.PasswordChangeSuggested}
+}
+
+func signupWire(pol account.SignupPolicy) wire.SignupSettings {
+	out := wire.SignupSettings{Enabled: pol.Enabled, Default: pol.Default, Source: "default"}
+	if pol.Overridden {
+		out.Source, out.UpdatedBy, out.UpdatedAt = "admin", pol.UpdatedBy, timePtr(pol.UpdatedAt)
+	}
+	return out
+}
+
 // agentWire converts an agent for viewer; the client that serves an agent is
 // shown to its owner and admins only.
 func agentWire(st registry.Status, viewer account.Principal) wire.Agent {

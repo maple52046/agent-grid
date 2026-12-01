@@ -40,6 +40,12 @@ type Store interface {
 	// ConsumePairingToken marks the unused, unexpired token with hash as used
 	// at at and returns it; any other token yields a not-found problem.
 	ConsumePairingToken(ctx context.Context, hash string, at time.Time) (account.PairingToken, error)
+
+	// Setting returns the setting stored under key; found is false when an
+	// admin never set it.
+	Setting(ctx context.Context, key string) (s account.Setting, found bool, err error)
+	PutSetting(ctx context.Context, s account.Setting) error
+	DeleteSetting(ctx context.Context, key string) error
 }
 
 // PairingStore holds short-lived pairing-code requests in memory.
@@ -68,12 +74,15 @@ type Random interface {
 	UserCode() (string, error)
 }
 
-// Config holds lifetimes and polling intervals.
+// Config holds lifetimes, polling intervals, and the deployment's defaults.
 type Config struct {
 	SessionTTL      time.Duration
 	PairingTTL      time.Duration
 	PairingInterval time.Duration
 	PairingTokenTTL time.Duration
+	// AllowSignup is the deployment's default for self sign-up; an admin's
+	// choice in the dashboard takes precedence.
+	AllowSignup bool
 }
 
 // DefaultConfig returns the MVP defaults.
@@ -124,19 +133,48 @@ type NewUser struct {
 	Password    string
 	DisplayName string
 	Role        account.Role
+	// SuggestPasswordChange marks a password someone else chose for the user.
+	SuggestPasswordChange bool
 }
 
-// CreateUser creates a user on behalf of admin p.
+// CreateUser creates a user on behalf of admin p. The admin chose the
+// password, so the user is asked to replace it at the first sign-in.
 func (s *Service) CreateUser(ctx context.Context, p account.Principal, in NewUser) (account.User, error) {
 	if !p.IsAdmin() {
 		return account.User{}, problem.Forbidden("only admins can create users")
 	}
+	in.SuggestPasswordChange = true
 	return s.ProvisionUser(ctx, in)
+}
+
+// SignUp creates a regular user for a person registering themselves and
+// opens a dashboard session for it. It returns the session token for the
+// cookie.
+func (s *Service) SignUp(ctx context.Context, in NewUser) (string, account.User, error) {
+	pol, err := s.SignupPolicy(ctx)
+	if err != nil {
+		return "", account.User{}, err
+	}
+	if !pol.Enabled {
+		return "", account.User{}, problem.New(problem.KindForbidden, account.CodeSignupDisabled, "self sign-up is turned off; ask an admin for an account")
+	}
+	in.Role = account.RoleUser
+	in.SuggestPasswordChange = false
+	u, err := s.ProvisionUser(ctx, in)
+	if err != nil {
+		return "", account.User{}, err
+	}
+	token, err := s.startSession(ctx, u)
+	if err != nil {
+		return "", account.User{}, err
+	}
+	return token, u, nil
 }
 
 // ProvisionUser creates a user without an acting principal. It serves the
 // server's own CLI, which runs with direct access to the database.
 func (s *Service) ProvisionUser(ctx context.Context, in NewUser) (account.User, error) {
+	in.Username = account.NormalizeUsername(in.Username)
 	if err := account.ValidateUsername(in.Username); err != nil {
 		return account.User{}, err
 	}
@@ -155,13 +193,14 @@ func (s *Service) ProvisionUser(ctx context.Context, in NewUser) (account.User, 
 	}
 	now := s.now()
 	u := account.User{
-		ID:           "usr_" + s.random.ID(),
-		Username:     in.Username,
-		DisplayName:  in.DisplayName,
-		Role:         in.Role,
-		PasswordHash: hash,
-		CreatedAt:    now,
-		UpdatedAt:    now,
+		ID:                      "usr_" + s.random.ID(),
+		Username:                in.Username,
+		DisplayName:             in.DisplayName,
+		Role:                    in.Role,
+		PasswordHash:            hash,
+		PasswordChangeSuggested: in.SuggestPasswordChange,
+		CreatedAt:               now,
+		UpdatedAt:               now,
 	}
 	if u.DisplayName == "" {
 		u.DisplayName = u.Username
@@ -177,10 +216,10 @@ func (s *Service) ProvisionUser(ctx context.Context, in NewUser) (account.User, 
 // which usernames exist.
 func (s *Service) checkPassword(ctx context.Context, username, password string) (account.User, error) {
 	invalid := problem.Unauthenticated("invalid username or password")
-	if len(password) > account.MaxPasswordLength {
+	if len(password) > account.MaxPasswordBytes {
 		return account.User{}, invalid
 	}
-	u, err := s.store.UserByUsername(ctx, username)
+	u, err := s.store.UserByUsername(ctx, account.NormalizeUsername(username))
 	if problem.KindOf(err) == problem.KindNotFound {
 		return account.User{}, invalid
 	}
@@ -204,9 +243,18 @@ func (s *Service) Login(ctx context.Context, username, password string) (string,
 	if err != nil {
 		return "", account.User{}, err
 	}
-	secret, err := s.random.Secret()
+	token, err := s.startSession(ctx, u)
 	if err != nil {
 		return "", account.User{}, err
+	}
+	return token, u, nil
+}
+
+// startSession opens a dashboard session for u and returns its token.
+func (s *Service) startSession(ctx context.Context, u account.User) (string, error) {
+	secret, err := s.random.Secret()
+	if err != nil {
+		return "", err
 	}
 	token := sessionPrefix + secret
 	now := s.now()
@@ -218,9 +266,9 @@ func (s *Service) Login(ctx context.Context, username, password string) (string,
 		LastSeenAt: now,
 	}
 	if err := s.store.CreateSession(ctx, sess); err != nil {
-		return "", account.User{}, err
+		return "", err
 	}
-	return token, u, nil
+	return token, nil
 }
 
 // Logout ends the session identified by token. Unknown tokens are ignored.
@@ -318,19 +366,32 @@ func (s *Service) ChangePassword(ctx context.Context, p account.Principal, curre
 	if _, err := s.checkPassword(ctx, p.Username, current); err != nil {
 		return problem.Forbidden("current password is incorrect")
 	}
-	return s.setPassword(ctx, p.UserID, next, false)
+	return s.setPassword(ctx, p.UserID, next, false, false)
 }
 
 // ResetPassword sets another user's password on behalf of admin p and signs
-// that user out of every dashboard session.
+// that user out of every dashboard session. The user is asked to replace the
+// password at the next sign-in, unless admins reset their own.
 func (s *Service) ResetPassword(ctx context.Context, p account.Principal, userID, next string) error {
 	if !p.IsAdmin() {
 		return problem.Forbidden("only admins can reset passwords")
 	}
-	return s.setPassword(ctx, userID, next, true)
+	return s.setPassword(ctx, userID, next, true, userID != p.UserID)
 }
 
-func (s *Service) setPassword(ctx context.Context, userID, next string, endSessions bool) error {
+// DismissPasswordSuggestion stops suggesting that p replace a password an
+// admin chose, as when p declines at sign-in.
+func (s *Service) DismissPasswordSuggestion(ctx context.Context, p account.Principal) error {
+	u, err := s.store.UserByID(ctx, p.UserID)
+	if err != nil || !u.PasswordChangeSuggested {
+		return err
+	}
+	u.PasswordChangeSuggested = false
+	u.UpdatedAt = s.now()
+	return s.store.UpdateUser(ctx, u)
+}
+
+func (s *Service) setPassword(ctx context.Context, userID, next string, endSessions, suggestChange bool) error {
 	if err := account.ValidatePassword(next); err != nil {
 		return err
 	}
@@ -343,6 +404,7 @@ func (s *Service) setPassword(ctx context.Context, userID, next string, endSessi
 		return err
 	}
 	u.PasswordHash = hash
+	u.PasswordChangeSuggested = suggestChange
 	u.UpdatedAt = s.now()
 	if err := s.store.UpdateUser(ctx, u); err != nil {
 		return err
@@ -351,6 +413,60 @@ func (s *Service) setPassword(ctx context.Context, userID, next string, endSessi
 		return s.store.DeleteUserSessions(ctx, userID)
 	}
 	return nil
+}
+
+// settingSignup is the setting key of an admin's choice about self sign-up;
+// its value is "on" or "off".
+const settingSignup = "signup"
+
+// SignupPolicy reports whether self sign-up is open: an admin's choice when
+// one was made, the deployment's default otherwise.
+func (s *Service) SignupPolicy(ctx context.Context) (account.SignupPolicy, error) {
+	pol := account.SignupPolicy{Enabled: s.cfg.AllowSignup, Default: s.cfg.AllowSignup}
+	set, found, err := s.store.Setting(ctx, settingSignup)
+	if err != nil || !found {
+		return pol, err
+	}
+	pol.Enabled = set.Value == "on"
+	pol.Overridden = true
+	pol.UpdatedBy, pol.UpdatedAt = set.UpdatedByUsername, set.UpdatedAt
+	return pol, nil
+}
+
+// AdminSignupPolicy returns the sign-up policy with who chose it, for admin p.
+func (s *Service) AdminSignupPolicy(ctx context.Context, p account.Principal) (account.SignupPolicy, error) {
+	if !p.IsAdmin() {
+		return account.SignupPolicy{}, problem.Forbidden("only admins can see sign-up settings")
+	}
+	return s.SignupPolicy(ctx)
+}
+
+// SetSignup records admin p's choice to open or close self sign-up. It
+// replaces the deployment's default until ResetSignup.
+func (s *Service) SetSignup(ctx context.Context, p account.Principal, enabled bool) (account.SignupPolicy, error) {
+	if !p.IsAdmin() {
+		return account.SignupPolicy{}, problem.Forbidden("only admins can change sign-up settings")
+	}
+	value := "off"
+	if enabled {
+		value = "on"
+	}
+	if err := s.store.PutSetting(ctx, account.Setting{Key: settingSignup, Value: value, UpdatedBy: p.UserID, UpdatedAt: s.now()}); err != nil {
+		return account.SignupPolicy{}, err
+	}
+	return s.SignupPolicy(ctx)
+}
+
+// ResetSignup discards the admins' choice about self sign-up, so the
+// deployment's default applies again.
+func (s *Service) ResetSignup(ctx context.Context, p account.Principal) (account.SignupPolicy, error) {
+	if !p.IsAdmin() {
+		return account.SignupPolicy{}, problem.Forbidden("only admins can change sign-up settings")
+	}
+	if err := s.store.DeleteSetting(ctx, settingSignup); err != nil {
+		return account.SignupPolicy{}, err
+	}
+	return s.SignupPolicy(ctx)
 }
 
 // ListUsers returns every user, for admin p.
@@ -454,6 +570,9 @@ type ClientCredential struct {
 	ClientID   string
 	Credential string
 	Username   string
+	// PasswordChangeSuggested tells a client that signed in with a password
+	// an admin chose to suggest replacing it.
+	PasswordChangeSuggested bool
 }
 
 // PairingResult is the state a polling client sees.
@@ -629,7 +748,7 @@ func (s *Service) issueClient(ctx context.Context, u account.User, info account.
 	if err := s.store.CreateClient(ctx, c); err != nil {
 		return ClientCredential{}, err
 	}
-	return ClientCredential{ClientID: c.ID, Credential: credential, Username: u.Username}, nil
+	return ClientCredential{ClientID: c.ID, Credential: credential, Username: u.Username, PasswordChangeSuggested: u.PasswordChangeSuggested}, nil
 }
 
 // ListClients returns p's clients.

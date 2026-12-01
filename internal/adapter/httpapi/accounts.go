@@ -23,6 +23,29 @@ func (s *Server) loginHandler(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, s.cfg.Log, err)
 		return
 	}
+	s.setSessionCookie(w, r, token)
+	writeJSON(w, http.StatusOK, meWire(u, ""))
+}
+
+func (s *Server) signupHandler(w http.ResponseWriter, r *http.Request) {
+	if !s.signup.allow(clientIP(r)) {
+		writeErr(w, s.cfg.Log, problem.New(problem.KindBusy, "too_many_attempts", "too many sign-ups from this address; try again later"))
+		return
+	}
+	var req wire.SignupRequest
+	if !decode(w, r, defaultBodyLimit, &req) {
+		return
+	}
+	token, u, err := s.cfg.Accounts.SignUp(r.Context(), accounts.NewUser{Username: req.Username, Password: req.Password, DisplayName: req.DisplayName})
+	if err != nil {
+		writeErr(w, s.cfg.Log, err)
+		return
+	}
+	s.setSessionCookie(w, r, token)
+	writeJSON(w, http.StatusCreated, meWire(u, ""))
+}
+
+func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     SessionCookie,
 		Value:    token,
@@ -32,7 +55,63 @@ func (s *Server) loginHandler(w http.ResponseWriter, r *http.Request) {
 		Secure:   s.cfg.SecureCookies || r.TLS != nil,
 		SameSite: http.SameSiteLaxMode,
 	})
-	writeJSON(w, http.StatusOK, wire.Me{User: userWire(u)})
+}
+
+func (s *Server) dismissPasswordSuggestion(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.sessionAuth(w, r)
+	if !ok {
+		return
+	}
+	if err := s.cfg.Accounts.DismissPasswordSuggestion(r.Context(), p); err != nil {
+		writeErr(w, s.cfg.Log, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) signupSettings(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.sessionAuth(w, r)
+	if !ok {
+		return
+	}
+	pol, err := s.cfg.Accounts.AdminSignupPolicy(r.Context(), p)
+	if err != nil {
+		writeErr(w, s.cfg.Log, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, signupWire(pol))
+}
+
+func (s *Server) setSignup(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.sessionAuth(w, r)
+	if !ok {
+		return
+	}
+	var req wire.SetSignupRequest
+	if !decode(w, r, defaultBodyLimit, &req) {
+		return
+	}
+	pol, err := s.cfg.Accounts.SetSignup(r.Context(), p, req.Enabled)
+	if err != nil {
+		writeErr(w, s.cfg.Log, err)
+		return
+	}
+	s.cfg.Log.Info("self sign-up changed", "enabled", pol.Enabled, "by", p.Username)
+	writeJSON(w, http.StatusOK, signupWire(pol))
+}
+
+func (s *Server) resetSignup(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.sessionAuth(w, r)
+	if !ok {
+		return
+	}
+	pol, err := s.cfg.Accounts.ResetSignup(r.Context(), p)
+	if err != nil {
+		writeErr(w, s.cfg.Log, err)
+		return
+	}
+	s.cfg.Log.Info("self sign-up reset to the deployment default", "enabled", pol.Enabled, "by", p.Username)
+	writeJSON(w, http.StatusOK, signupWire(pol))
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
@@ -56,7 +135,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, s.cfg.Log, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, wire.Me{User: userWire(u), ClientID: p.ClientID})
+	writeJSON(w, http.StatusOK, meWire(u, p.ClientID))
 }
 
 func (s *Server) updateProfile(w http.ResponseWriter, r *http.Request) {
@@ -269,7 +348,7 @@ func (s *Server) exchange(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, s.cfg.Log, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, wire.Credential{ClientID: cred.ClientID, Credential: cred.Credential, Username: cred.Username})
+	writeJSON(w, http.StatusCreated, wire.Credential{ClientID: cred.ClientID, Credential: cred.Credential, Username: cred.Username, PasswordChangeSuggested: cred.PasswordChangeSuggested})
 }
 
 func (s *Server) listClients(w http.ResponseWriter, r *http.Request) {

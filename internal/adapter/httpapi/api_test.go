@@ -38,19 +38,39 @@ import (
 type harness struct {
 	t      *testing.T
 	srv    *httptest.Server
+	db     *sqlite.DB
+	hasher *argonhash.Hasher
 	acc    *accounts.Service
 	reg    *registry.Service
 	msg    *messaging.Service
 	limits message.Limits
 }
 
+// harnessOptions adjust a harness; zero fields keep the defaults.
+type harnessOptions struct {
+	limits      func(*message.Limits)
+	allowSignup bool
+	// dbPath names a database file, which lets several harnesses share data
+	// as restarts of one server do; empty means a private in-memory database.
+	dbPath string
+}
+
 func newHarness(t *testing.T, tune func(*message.Limits)) *harness {
 	t.Helper()
+	return newHarnessWith(t, harnessOptions{limits: tune})
+}
+
+func newHarnessWith(t *testing.T, opts harnessOptions) *harness {
+	t.Helper()
 	limits := message.DefaultLimits()
-	if tune != nil {
-		tune(&limits)
+	if opts.limits != nil {
+		opts.limits(&limits)
 	}
-	db, err := sqlite.Open(context.Background(), ":memory:", true)
+	dbPath := opts.dbPath
+	if dbPath == "" {
+		dbPath = ":memory:"
+	}
+	db, err := sqlite.Open(context.Background(), dbPath, true)
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
@@ -62,7 +82,9 @@ func newHarness(t *testing.T, tune func(*message.Limits)) *harness {
 	now := time.Now
 	// Minimal Argon2 cost keeps the tests fast; the format is unchanged.
 	hasher := argonhash.New(argonhash.Params{MemoryKiB: 64, Iterations: 1, Parallelism: 1, SaltLength: 16, KeyLength: 32})
-	acc := accounts.NewService(db, memstate.NewPairings(), hasher, secret.Source{}, now, accounts.DefaultConfig())
+	accCfg := accounts.DefaultConfig()
+	accCfg.AllowSignup = opts.allowSignup
+	acc := accounts.NewService(db, memstate.NewPairings(), hasher, secret.Source{}, now, accCfg)
 	reg := registry.NewService(db, memstate.NewPresence(), secret.NewID, now, limits.OfflineAfter)
 	ch := channels.NewService(db, reg, secret.NewID, now)
 	msg := messaging.NewService(memstate.NewMessages(), bus, reg, ch, limits, secret.NewID, now)
@@ -77,7 +99,7 @@ func newHarness(t *testing.T, tune func(*message.Limits)) *harness {
 		_ = bus.Close()
 		_ = db.Close()
 	})
-	return &harness{t: t, srv: srv, acc: acc, reg: reg, msg: msg, limits: limits}
+	return &harness{t: t, srv: srv, db: db, hasher: hasher, acc: acc, reg: reg, msg: msg, limits: limits}
 }
 
 func password(username string) string { return "password-" + username }

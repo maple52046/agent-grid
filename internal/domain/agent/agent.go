@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/maple52046/agent-grid/internal/domain/account"
 	"github.com/maple52046/agent-grid/internal/domain/problem"
 )
 
@@ -81,7 +82,7 @@ func ParseRef(s string) (Ref, error) {
 	if username == "" || name == "" || strings.Contains(name, "/") {
 		return Ref{}, problem.Invalid(CodeInvalidRef, "agent reference %q must be an ID or <username>/<name>", s)
 	}
-	return Ref{Username: username, Name: name}, nil
+	return Ref{Username: account.NormalizeUsername(username), Name: name}, nil
 }
 
 // Online reports whether an agent last seen at lastSeen is online at now.

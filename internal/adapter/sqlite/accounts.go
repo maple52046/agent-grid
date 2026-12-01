@@ -3,19 +3,20 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/maple52046/agent-grid/internal/domain/account"
 	"github.com/maple52046/agent-grid/internal/domain/problem"
 )
 
-const userColumns = `id, username, display_name, password_hash, role, disabled_at, created_at, updated_at`
+const userColumns = `id, username, display_name, password_hash, role, disabled_at, password_change_suggested, created_at, updated_at`
 
 func scanUser(row interface{ Scan(...any) error }) (account.User, error) {
 	var u account.User
 	var disabled sql.NullInt64
 	var created, updated int64
-	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, &u.Role, &disabled, &created, &updated); err != nil {
+	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, &u.Role, &disabled, &u.PasswordChangeSuggested, &created, &updated); err != nil {
 		return account.User{}, err
 	}
 	u.DisabledAt = fromMS(disabled)
@@ -30,8 +31,8 @@ func (d *DB) CreateUser(ctx context.Context, u account.User) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO namespaces (name, kind, ref_id, created_at) VALUES (?, 'user', ?, ?)`, u.Username, u.ID, ms(u.CreatedAt)); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO users (`+userColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			u.ID, u.Username, u.DisplayName, u.PasswordHash, u.Role, ms(u.DisabledAt), ms(u.CreatedAt), ms(u.UpdatedAt))
+		_, err := tx.ExecContext(ctx, `INSERT INTO users (`+userColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			u.ID, u.Username, u.DisplayName, u.PasswordHash, u.Role, ms(u.DisabledAt), u.PasswordChangeSuggested, ms(u.CreatedAt), ms(u.UpdatedAt))
 		return err
 	})
 	if isUnique(err) {
@@ -79,9 +80,41 @@ func (d *DB) CountUsers(ctx context.Context) (int, error) {
 
 // UpdateUser stores u's mutable fields.
 func (d *DB) UpdateUser(ctx context.Context, u account.User) error {
-	res, err := d.db.ExecContext(ctx, `UPDATE users SET display_name = ?, password_hash = ?, role = ?, disabled_at = ?, updated_at = ? WHERE id = ?`,
-		u.DisplayName, u.PasswordHash, u.Role, ms(u.DisabledAt), ms(u.UpdatedAt), u.ID)
+	res, err := d.db.ExecContext(ctx, `UPDATE users SET display_name = ?, password_hash = ?, role = ?, disabled_at = ?, password_change_suggested = ?, updated_at = ? WHERE id = ?`,
+		u.DisplayName, u.PasswordHash, u.Role, ms(u.DisabledAt), u.PasswordChangeSuggested, ms(u.UpdatedAt), u.ID)
 	return affected(res, err, "user")
+}
+
+// Setting returns the setting stored under key.
+func (d *DB) Setting(ctx context.Context, key string) (account.Setting, bool, error) {
+	s := account.Setting{Key: key}
+	var by sql.NullString
+	var at int64
+	err := d.db.QueryRowContext(ctx, `SELECT s.value, s.updated_by, COALESCE(u.username, ''), s.updated_at
+		FROM settings s LEFT JOIN users u ON u.id = s.updated_by WHERE s.key = ?`, key).Scan(&s.Value, &by, &s.UpdatedByUsername, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return account.Setting{}, false, nil
+	}
+	if err != nil {
+		return account.Setting{}, false, err
+	}
+	s.UpdatedBy = by.String
+	s.UpdatedAt = time.UnixMilli(at).UTC()
+	return s, true, nil
+}
+
+// PutSetting inserts or replaces s.
+func (d *DB) PutSetting(ctx context.Context, s account.Setting) error {
+	_, err := d.db.ExecContext(ctx, `INSERT INTO settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+		s.Key, s.Value, s.UpdatedBy, ms(s.UpdatedAt))
+	return err
+}
+
+// DeleteSetting removes the setting stored under key, if any.
+func (d *DB) DeleteSetting(ctx context.Context, key string) error {
+	_, err := d.db.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, key)
+	return err
 }
 
 func affected(res sql.Result, err error, what string) error {

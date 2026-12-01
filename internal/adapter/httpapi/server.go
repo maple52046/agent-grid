@@ -53,15 +53,17 @@ type Server struct {
 	cfg    Config
 	login  *limiter
 	pair   *limiter
+	signup *limiter
 	handle http.Handler
 }
 
 // New returns a Server.
 func New(cfg Config) *Server {
 	s := &Server{
-		cfg:   cfg,
-		login: newLimiter(10, time.Minute, cfg.Now),
-		pair:  newLimiter(30, time.Minute, cfg.Now),
+		cfg:    cfg,
+		login:  newLimiter(10, time.Minute, cfg.Now),
+		pair:   newLimiter(30, time.Minute, cfg.Now),
+		signup: newLimiter(5, time.Hour, cfg.Now),
 	}
 	mux := http.NewServeMux()
 	s.routes(mux)
@@ -81,10 +83,16 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/server-info", s.serverInfo)
 
 	mux.HandleFunc("POST /api/v1/auth/login", s.loginHandler)
+	mux.HandleFunc("POST /api/v1/auth/signup", s.signupHandler)
 	mux.HandleFunc("POST /api/v1/auth/logout", s.logout)
 	mux.HandleFunc("GET /api/v1/auth/me", s.me)
 	mux.HandleFunc("PATCH /api/v1/me", s.updateProfile)
 	mux.HandleFunc("PUT /api/v1/me/password", s.changePassword)
+	mux.HandleFunc("DELETE /api/v1/me/password-suggestion", s.dismissPasswordSuggestion)
+
+	mux.HandleFunc("GET /api/v1/settings/signup", s.signupSettings)
+	mux.HandleFunc("PUT /api/v1/settings/signup", s.setSignup)
+	mux.HandleFunc("DELETE /api/v1/settings/signup", s.resetSignup)
 
 	mux.HandleFunc("GET /api/v1/users", s.listUsers)
 	mux.HandleFunc("POST /api/v1/users", s.createUser)
@@ -148,8 +156,13 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 	writeText(w, http.StatusOK, "ready\n")
 }
 
-func (s *Server) serverInfo(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, wire.ServerInfo{Version: s.cfg.Version, Time: s.cfg.Now().UTC(), Limits: limitsWire(s.cfg.Messaging.Limits())})
+func (s *Server) serverInfo(w http.ResponseWriter, r *http.Request) {
+	pol, err := s.cfg.Accounts.SignupPolicy(r.Context())
+	if err != nil {
+		writeErr(w, s.cfg.Log, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, wire.ServerInfo{Version: s.cfg.Version, Time: s.cfg.Now().UTC(), Limits: limitsWire(s.cfg.Messaging.Limits()), SignupEnabled: pol.Enabled})
 }
 
 // authenticate returns the request's principal from a client credential
