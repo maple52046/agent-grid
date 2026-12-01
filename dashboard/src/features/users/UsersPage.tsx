@@ -17,6 +17,7 @@ import { displayNameOf, isAdmin, type User } from '../../domain/user';
 import { useCurrentUser } from '../session/currentUser';
 import { CreateUserDialog } from './CreateUserDialog';
 import { ResetPasswordDialog } from './ResetPasswordDialog';
+import { SignupCard } from './SignupCard';
 import { useUpdateUser, useUsers } from './userQueries';
 
 interface UserRowProps {
@@ -91,7 +92,7 @@ function UserRow({ user, viewer }: UserRowProps) {
           >
             {user.disabled ? 'Enable' : 'Disable'}
           </Button>
-          <ResetPasswordDialog user={user} />
+          <ResetPasswordDialog user={user} self={self} />
         </Flex>
       </Table.Cell>
     </Table.Row>
@@ -123,6 +124,22 @@ export function UsersPage() {
         description="Accounts that can sign in to the dashboard and connect clients."
         actions={<CreateUserDialog />}
       />
+      <Stack gap="6">
+        <SignupCard />
+        <UserList users={users} viewer={viewer} />
+      </Stack>
+    </>
+  );
+}
+
+interface UserListProps {
+  users: ReturnType<typeof useUsers>;
+  viewer: User;
+}
+
+function UserList({ users, viewer }: UserListProps) {
+  return (
+    <>
       {users.data !== undefined ? (
         <Table.ScrollArea borderWidth="1px" borderRadius="l2" bg="bg">
           <Table.Root size="sm">

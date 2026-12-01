@@ -1,7 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { useApi } from '../../components/apiContext';
-import { SESSION_QUERY_KEY } from './sessionQuery';
+import type { NewAccount, SessionUser } from '../../domain/session';
+import {
+  clearPasswordSuggestion,
+  replaceSession,
+  SESSION_QUERY_KEY,
+} from './sessionQuery';
 
 /** Credentials typed into the login form. */
 export interface Credentials {
@@ -20,8 +25,50 @@ export function useLogin() {
     mutationFn: ({ username, password }: Credentials) =>
       session.login(username, password),
     onSuccess: (user) => {
-      queryClient.clear();
-      queryClient.setQueryData(SESSION_QUERY_KEY, user);
+      replaceSession(queryClient, user);
+    },
+  });
+}
+
+/**
+ * Creates the visitor's account, which also signs them in, and records the
+ * new user as signed in.
+ */
+export function useSignUp() {
+  const { session } = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (account: NewAccount) => session.signUp(account),
+    onSuccess: (user) => {
+      replaceSession(queryClient, user);
+    },
+  });
+}
+
+/**
+ * Changes the signed-in user's password, which also ends any suggestion to
+ * replace one an admin chose.
+ */
+export function useChangePassword() {
+  const { session } = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ current, next }: { current: string; next: string }) =>
+      session.changePassword(current, next),
+    onSuccess: () => {
+      clearPasswordSuggestion(queryClient);
+    },
+  });
+}
+
+/** Declines the suggestion to replace a password an admin chose. */
+export function useDismissPasswordSuggestion() {
+  const { session } = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => session.dismissPasswordSuggestion(),
+    onSuccess: () => {
+      clearPasswordSuggestion(queryClient);
     },
   });
 }
@@ -39,7 +86,7 @@ export function useLogout() {
     mutationFn: () => session.logout(),
     onSettled: () => {
       queryClient.clear();
-      queryClient.setQueryData(SESSION_QUERY_KEY, null);
+      queryClient.setQueryData<SessionUser | null>(SESSION_QUERY_KEY, null);
       void navigate('/login', { replace: true });
     },
   });

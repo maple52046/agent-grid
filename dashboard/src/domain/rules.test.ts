@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { normalizePairingCode, pairingCommand } from './clientMachine';
-import { passwordProblem, usernameProblem } from './user';
+import { normalizeUsername, passwordProblem, usernameProblem } from './user';
 
 describe('normalizePairingCode', () => {
   it('formats a typed code as the CLI shows it', () => {
@@ -21,24 +21,42 @@ describe('pairingCommand', () => {
   });
 });
 
+describe('normalizeUsername', () => {
+  it('trims and lowercases, as the server stores names', () => {
+    expect(normalizeUsername(' Alice42 ')).toBe('alice42');
+  });
+});
+
 describe('usernameProblem', () => {
-  it('accepts lowercase names of 2 to 32 characters', () => {
-    expect(usernameProblem('alice')).toBeUndefined();
-    expect(usernameProblem('a_1-b')).toBeUndefined();
+  it('accepts 2 to 12 letters or digits in any case', () => {
+    expect(usernameProblem('ab')).toBeUndefined();
+    expect(usernameProblem('Alice42')).toBeUndefined();
+    expect(usernameProblem('abcdefghijkl')).toBeUndefined();
   });
 
   it('rejects malformed and reserved names', () => {
     expect(usernameProblem('a')).toBeDefined();
-    expect(usernameProblem('Alice')).toBeDefined();
-    expect(usernameProblem('_alice')).toBeDefined();
-    expect(usernameProblem('general')).toContain('reserved');
+    expect(usernameProblem('abcdefghijklm')).toBeDefined();
+    expect(usernameProblem('a_1')).toBeDefined();
+    expect(usernameProblem('bob-2')).toBeDefined();
+    expect(usernameProblem('General')).toContain('reserved');
   });
 });
 
 describe('passwordProblem', () => {
-  it('counts the length in UTF-8 bytes, as the server does', () => {
-    expect(passwordProblem('1234567')).toBeDefined();
-    expect(passwordProblem('12345678')).toBeUndefined();
-    expect(passwordProblem('密碼密碼密碼密碼'.repeat(11))).toContain('at most');
+  it('requires 6 to 36 characters, counting characters as the server does', () => {
+    expect(passwordProblem('ab12')).toContain('at least');
+    expect(passwordProblem('abc12')).toContain('at least');
+    expect(passwordProblem('abc123')).toBeUndefined();
+    expect(passwordProblem('a1'.repeat(18))).toBeUndefined();
+    expect(passwordProblem(`${'a1'.repeat(18)}x`)).toContain('at most');
+    expect(passwordProblem('密碼密碼a1')).toBeUndefined();
+  });
+
+  it('requires two kinds of characters', () => {
+    expect(passwordProblem('abcdefgh')).toContain('Mix');
+    expect(passwordProblem('12345678')).toContain('Mix');
+    expect(passwordProblem('Abcdef')).toBeUndefined();
+    expect(passwordProblem('1234!!')).toBeUndefined();
   });
 });

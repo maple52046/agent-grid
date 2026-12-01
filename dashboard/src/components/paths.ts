@@ -31,6 +31,6 @@ export function safeNextPath(next: string | null): string {
   if (next?.startsWith('/') !== true) return '/';
   // Browsers read "//host" and "/\host" as another origin.
   if (next.startsWith('//') || next.startsWith('/\\')) return '/';
-  if (next.startsWith('/login')) return '/';
+  if (next.startsWith('/login') || next.startsWith('/signup')) return '/';
   return next;
 }

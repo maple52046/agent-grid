@@ -17,6 +17,8 @@ export interface ServerInfo {
   /** The server's clock when it answered. */
   time: Date;
   limits: ServerLimits;
+  /** Whether visitors may create their own accounts. */
+  signupEnabled: boolean;
 }
 
 /** Information about the server itself. */

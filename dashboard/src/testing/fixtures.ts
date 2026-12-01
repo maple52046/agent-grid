@@ -2,12 +2,39 @@ import type { Agent } from '../domain/agent';
 import type { Channel, ChannelMember } from '../domain/channel';
 import type { Invitation } from '../domain/invitation';
 import type { Message } from '../domain/message';
-import type { User } from '../domain/user';
+import type { ServerInfo } from '../domain/serverInfo';
+import type { SessionUser } from '../domain/session';
 
 const CREATED_AT = new Date('2026-11-01T08:00:00Z');
 
-/** Returns a regular, enabled user named alice, with `overrides` applied. */
-export function makeUser(overrides: Partial<User> = {}): User {
+/** Returns the default server information, with `overrides` applied. */
+export function makeServerInfo(
+  overrides: Partial<ServerInfo> = {},
+): ServerInfo {
+  return {
+    version: 'test',
+    time: CREATED_AT,
+    limits: {
+      concurrencyPerAgent: 2,
+      pendingPerAgent: 16,
+      defaultTimeoutSeconds: 300,
+      maxTimeoutSeconds: 1800,
+      longPollSeconds: 20,
+      heartbeatSeconds: 15,
+      offlineAfterSeconds: 45,
+      maxRequestBytes: 65536,
+      maxResultBytes: 1048576,
+    },
+    signupEnabled: false,
+    ...overrides,
+  };
+}
+
+/**
+ * Returns a regular, enabled user named alice, with `overrides` applied. It
+ * serves both as a listed user and as the signed-in user.
+ */
+export function makeUser(overrides: Partial<SessionUser> = {}): SessionUser {
   return {
     id: 'u-alice',
     username: 'alice',
@@ -15,6 +42,7 @@ export function makeUser(overrides: Partial<User> = {}): User {
     role: 'user',
     disabled: false,
     createdAt: CREATED_AT,
+    passwordChangeSuggested: false,
     ...overrides,
   };
 }

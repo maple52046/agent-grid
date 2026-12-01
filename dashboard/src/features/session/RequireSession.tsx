@@ -4,6 +4,7 @@ import { ErrorAlert } from '../../components/ErrorAlert';
 import { LoadingState } from '../../components/LoadingState';
 import { loginPath } from '../../components/paths';
 import { CurrentUserContext } from './currentUser';
+import { PasswordSuggestionDialog } from './PasswordSuggestionDialog';
 import { useSessionQuery } from './sessionQuery';
 
 /**
@@ -31,6 +32,7 @@ export function RequireSession() {
   return (
     <CurrentUserContext value={user}>
       <Outlet />
+      <PasswordSuggestionDialog open={user.passwordChangeSuggested} />
     </CurrentUserContext>
   );
 }

@@ -1,11 +1,11 @@
 import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { User } from '../../domain/user';
+import type { SessionUser } from '../../domain/session';
 import { createFakeApi } from '../../testing/fakeApi';
 import { makeUser } from '../../testing/fixtures';
 import { renderApp } from '../../testing/renderApp';
 
-function renderAs(viewer: User) {
+function renderAs(viewer: SessionUser) {
   const api = createFakeApi({
     session: { currentUser: () => Promise.resolve(viewer) },
     agents: { listAgents: () => Promise.resolve([]) },

@@ -3,8 +3,8 @@ import { type SubmitEvent, useState } from 'react';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { SectionCard } from '../../components/SectionCard';
 import { toaster } from '../../components/ui/toaster';
-import { passwordProblem } from '../../domain/user';
-import { useChangePassword } from './settingsQueries';
+import { PASSWORD_HINT, passwordProblem } from '../../domain/user';
+import { useChangePassword } from '../session/sessionMutations';
 
 /** Changes the signed-in user's password. */
 export function PasswordCard() {
@@ -56,7 +56,9 @@ export function PasswordCard() {
                 setNext(e.target.value);
               }}
             />
-            {nextProblem !== undefined && (
+            {nextProblem === undefined ? (
+              <Field.HelperText>{PASSWORD_HINT}</Field.HelperText>
+            ) : (
               <Field.ErrorText>{nextProblem}</Field.ErrorText>
             )}
           </Field.Root>

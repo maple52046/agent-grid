@@ -1,12 +1,12 @@
 import { screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ChannelsApi } from '../../domain/channel';
-import type { User } from '../../domain/user';
+import type { SessionUser } from '../../domain/session';
 import { createFakeApi } from '../../testing/fakeApi';
 import { makeChannel, makeUser } from '../../testing/fixtures';
 import { renderApp } from '../../testing/renderApp';
 
-function renderChannels(viewer: User) {
+function renderChannels(viewer: SessionUser) {
   const lab = makeChannel({
     id: 'c-alice-lab',
     name: 'alice/lab',

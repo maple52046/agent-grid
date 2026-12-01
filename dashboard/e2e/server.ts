@@ -6,3 +6,6 @@ export const baseUrl = `http://127.0.0.1:${PORT}`;
 
 /** The user the end-to-end tests sign in as. */
 export const user = { username: 'alice', password: 'password-alice' };
+
+/** The admin created with `agentgrid-server admin create`. */
+export const admin = { username: 'root', password: 'admin-password' };

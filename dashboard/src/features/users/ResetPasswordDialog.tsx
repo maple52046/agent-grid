@@ -4,15 +4,17 @@ import { type SubmitEvent, useState } from 'react';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { FormDialog, FormDialogFooter } from '../../components/FormDialog';
 import { toaster } from '../../components/ui/toaster';
-import { passwordProblem, type User } from '../../domain/user';
+import { PASSWORD_HINT, passwordProblem, type User } from '../../domain/user';
 import { useResetPassword } from './userQueries';
 
 interface ResetPasswordFormProps {
   user: User;
+  /** Set when admins reset their own password, which needs no follow-up. */
+  self: boolean;
   onDone: () => void;
 }
 
-function ResetPasswordForm({ user, onDone }: ResetPasswordFormProps) {
+function ResetPasswordForm({ user, self, onDone }: ResetPasswordFormProps) {
   const reset = useResetPassword();
   const [password, setPassword] = useState('');
   const problem = password === '' ? undefined : passwordProblem(password);
@@ -50,7 +52,9 @@ function ResetPasswordForm({ user, onDone }: ResetPasswordFormProps) {
             />
             {problem === undefined ? (
               <Field.HelperText>
-                Share it with {user.username} over a safe channel.
+                {PASSWORD_HINT}
+                {!self &&
+                  ` Share it with ${user.username} over a safe channel; they are asked to change it at the next sign-in.`}
               </Field.HelperText>
             ) : (
               <Field.ErrorText>{problem}</Field.ErrorText>
@@ -69,10 +73,12 @@ function ResetPasswordForm({ user, onDone }: ResetPasswordFormProps) {
 
 interface ResetPasswordDialogProps {
   user: User;
+  /** Set when `user` is the signed-in admin. */
+  self: boolean;
 }
 
 /** Sets a new password for `user`. */
-export function ResetPasswordDialog({ user }: ResetPasswordDialogProps) {
+export function ResetPasswordDialog({ user, self }: ResetPasswordDialogProps) {
   const [open, setOpen] = useState(false);
   return (
     <FormDialog
@@ -88,6 +94,7 @@ export function ResetPasswordDialog({ user }: ResetPasswordDialogProps) {
     >
       <ResetPasswordForm
         user={user}
+        self={self}
         onDone={() => {
           setOpen(false);
         }}

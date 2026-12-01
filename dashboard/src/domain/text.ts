@@ -19,6 +19,15 @@ export function utf8Length(text: string): number {
   return bytes;
 }
 
+/**
+ * Returns the number of Unicode code points in `text`, which is how the
+ * server counts characters (Go's rune count), rather than UTF-16 units or
+ * user-perceived characters.
+ */
+export function codePointLength(text: string): number {
+  return Array.from(text).length;
+}
+
 /** Reports whether `haystack` contains `needle`, ignoring case. */
 export function includesText(haystack: string, needle: string): boolean {
   return haystack.toLowerCase().includes(needle.toLowerCase());

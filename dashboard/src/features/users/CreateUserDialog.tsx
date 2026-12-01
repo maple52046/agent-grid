@@ -11,7 +11,12 @@ import { type SubmitEvent, useState } from 'react';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { FormDialog, FormDialogFooter } from '../../components/FormDialog';
 import { toaster } from '../../components/ui/toaster';
-import { type Role, passwordProblem, usernameProblem } from '../../domain/user';
+import {
+  PASSWORD_HINT,
+  type Role,
+  passwordProblem,
+  usernameProblem,
+} from '../../domain/user';
 import { useCreateUser } from './userQueries';
 
 interface CreateUserFormProps {
@@ -61,7 +66,8 @@ function CreateUserForm({ onCreated }: CreateUserFormProps) {
             />
             {nameProblem === undefined ? (
               <Field.HelperText>
-                Also the prefix of the user&apos;s agents and channels.
+                2–12 letters or digits, saved in lowercase. It prefixes the
+                user&apos;s agents and channels and cannot be changed later.
               </Field.HelperText>
             ) : (
               <Field.ErrorText>{nameProblem}</Field.ErrorText>
@@ -87,7 +93,12 @@ function CreateUserForm({ onCreated }: CreateUserFormProps) {
                 setPassword(e.target.value);
               }}
             />
-            {secretProblem !== undefined && (
+            {secretProblem === undefined ? (
+              <Field.HelperText>
+                {PASSWORD_HINT} The user is asked to change it at the first
+                sign-in.
+              </Field.HelperText>
+            ) : (
               <Field.ErrorText>{secretProblem}</Field.ErrorText>
             )}
           </Field.Root>

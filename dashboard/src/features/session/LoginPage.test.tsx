@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Problem } from '../../domain/problem';
 import type { SessionApi } from '../../domain/session';
 import { createFakeApi } from '../../testing/fakeApi';
-import { makeUser } from '../../testing/fixtures';
+import { makeServerInfo, makeUser } from '../../testing/fixtures';
 import { renderApp } from '../../testing/renderApp';
 
 describe('LoginPage', () => {
@@ -32,6 +32,42 @@ describe('LoginPage', () => {
     ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/channels');
     expect(login).toHaveBeenCalledWith('alice', 'adminpass123');
+  });
+
+  it('offers sign-up only while it is open', async () => {
+    const api = createFakeApi({
+      session: { currentUser: () => Promise.resolve(undefined) },
+      server: {
+        getServerInfo: () =>
+          Promise.resolve(makeServerInfo({ signupEnabled: true })),
+      },
+    });
+
+    const { router, user } = renderApp(api, '/login');
+    await user.click(
+      await screen.findByRole('link', { name: 'Create an account' }),
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Create an account' }),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/signup');
+  });
+
+  it('hides sign-up while it is closed', async () => {
+    const api = createFakeApi({
+      session: { currentUser: () => Promise.resolve(undefined) },
+      server: { getServerInfo: () => Promise.resolve(makeServerInfo()) },
+    });
+
+    renderApp(api, '/login');
+
+    expect(
+      await screen.findByRole('heading', { name: 'Sign in' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Create an account' }),
+    ).not.toBeInTheDocument();
   });
 
   it('shows why the sign-in failed and stays on the page', async () => {

@@ -1,18 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApi } from '../../components/apiContext';
+import type { SessionUser } from '../../domain/session';
 import { SESSION_QUERY_KEY } from '../session/sessionQuery';
 
 const CLIENTS_KEY = ['clients'] as const;
-
-/** Loads the server's version and limits. */
-export function useServerInfo() {
-  const { server } = useApi();
-  return useQuery({
-    queryKey: ['server-info'],
-    queryFn: () => server.getServerInfo(),
-    staleTime: 5 * 60_000,
-  });
-}
 
 /** Loads the user's client machines. */
 export function useClients() {
@@ -47,16 +38,9 @@ export function useUpdateProfile() {
   return useMutation({
     mutationFn: (displayName: string) => session.updateProfile(displayName),
     onSuccess: (user) => {
-      queryClient.setQueryData(SESSION_QUERY_KEY, user);
+      queryClient.setQueryData<SessionUser | null>(SESSION_QUERY_KEY, (prev) =>
+        prev == null ? prev : { ...prev, ...user },
+      );
     },
-  });
-}
-
-/** Changes the signed-in user's password. */
-export function useChangePassword() {
-  const { session } = useApi();
-  return useMutation({
-    mutationFn: ({ current, next }: { current: string; next: string }) =>
-      session.changePassword(current, next),
   });
 }

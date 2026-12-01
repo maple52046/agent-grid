@@ -1,8 +1,16 @@
 import { isProblem } from '../domain/problem';
-import type { SessionApi } from '../domain/session';
+import type { SessionApi, SessionUser } from '../domain/session';
 import type { HttpClient } from './httpClient';
 import { JsonReader } from './jsonReader';
 import { readUser } from './users';
+
+/** Converts a wire `Me` object. */
+function readSessionUser(r: JsonReader): SessionUser {
+  return {
+    ...readUser(r.object('user')),
+    passwordChangeSuggested: r.boolean('password_change_suggested'),
+  };
+}
 
 /** Returns the HTTP implementation of {@link SessionApi}. */
 export function createSessionApi(http: HttpClient): SessionApi {
@@ -15,13 +23,23 @@ export function createSessionApi(http: HttpClient): SessionApi {
         if (isProblem(error, 'unauthenticated')) return undefined;
         throw error;
       }
-      return readUser(new JsonReader(body, 'me').object('user'));
+      return readSessionUser(new JsonReader(body, 'me'));
     },
     async login(username, password) {
       const body = await http.request('POST', '/api/v1/auth/login', {
         body: { username, password },
       });
-      return readUser(new JsonReader(body, 'login').object('user'));
+      return readSessionUser(new JsonReader(body, 'login'));
+    },
+    async signUp(account) {
+      const body = await http.request('POST', '/api/v1/auth/signup', {
+        body: {
+          username: account.username,
+          password: account.password,
+          display_name: account.displayName,
+        },
+      });
+      return readSessionUser(new JsonReader(body, 'sign-up'));
     },
     async logout() {
       await http.request('POST', '/api/v1/auth/logout');
@@ -36,6 +54,9 @@ export function createSessionApi(http: HttpClient): SessionApi {
       await http.request('PUT', '/api/v1/me/password', {
         body: { current_password: currentPassword, new_password: newPassword },
       });
+    },
+    async dismissPasswordSuggestion() {
+      await http.request('DELETE', '/api/v1/me/password-suggestion');
     },
   };
 }

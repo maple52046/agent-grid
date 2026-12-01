@@ -1,7 +1,7 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import path from 'node:path';
-import { baseUrl, PORT, user } from './server';
+import { admin, baseUrl, PORT, user } from './server';
 
 // The tests run against the real server binary with the dashboard embedded,
 // so `make dashboard build` must have run first.
@@ -60,12 +60,12 @@ export default async function globalSetup(): Promise<() => void> {
       'admin',
       'create',
       '--username',
-      'root',
+      admin.username,
       '--password_stdin',
       '--db_path',
       db,
     ],
-    'admin-password\n',
+    `${admin.password}\n`,
   );
   processes.push(
     spawn(
@@ -79,12 +79,18 @@ export default async function globalSetup(): Promise<() => void> {
     async () => (await fetch(`${baseUrl}/healthz`)).ok,
   );
 
-  const login = await call('POST', '/api/v1/auth/login', {
-    username: 'root',
-    password: 'admin-password',
-  });
+  const login = await call('POST', '/api/v1/auth/login', admin);
   const cookie = login.headers.getSetCookie().join('; ');
   await call('POST', '/api/v1/users', user, cookie);
+  // An admin chose the test user's password, which makes the dashboard
+  // suggest changing it; the smoke tests sign in past that suggestion.
+  const userLogin = await call('POST', '/api/v1/auth/login', user);
+  await call(
+    'DELETE',
+    '/api/v1/me/password-suggestion',
+    undefined,
+    userLogin.headers.getSetCookie().join('; '),
+  );
 
   const config = path.join(dir, user.username);
   run(

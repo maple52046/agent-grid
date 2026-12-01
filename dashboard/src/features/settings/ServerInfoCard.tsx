@@ -3,8 +3,8 @@ import { ErrorAlert } from '../../components/ErrorAlert';
 import { LoadingState } from '../../components/LoadingState';
 import { SectionCard } from '../../components/SectionCard';
 import { formatDateTime } from '../../components/relativeTime';
+import { useServerInfo } from '../../components/useServerInfo';
 import type { ServerInfo } from '../../domain/serverInfo';
-import { useServerInfo } from './settingsQueries';
 
 function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024 && bytes % (1024 * 1024) === 0) {

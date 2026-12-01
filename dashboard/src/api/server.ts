@@ -19,6 +19,7 @@ export function readServerInfo(r: JsonReader): ServerInfo {
       maxRequestBytes: limits.number('max_request_bytes'),
       maxResultBytes: limits.number('max_result_bytes'),
     },
+    signupEnabled: r.boolean('signup_enabled'),
   };
 }
 

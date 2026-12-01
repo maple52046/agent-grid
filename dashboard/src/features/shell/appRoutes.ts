@@ -2,6 +2,7 @@ import type { RouteObject } from 'react-router';
 import { LoadingState } from '../../components/LoadingState';
 import { LoginPage } from '../session/LoginPage';
 import { RequireSession } from '../session/RequireSession';
+import { SignUpPage } from '../session/SignUpPage';
 import { AppLayout } from './AppLayout';
 import { NotFoundPage } from './NotFoundPage';
 import { RouteError } from './RouteError';
@@ -13,6 +14,7 @@ import { RouteError } from './RouteError';
  */
 export const appRoutes: RouteObject[] = [
   { path: '/login', Component: LoginPage, ErrorBoundary: RouteError },
+  { path: '/signup', Component: SignUpPage, ErrorBoundary: RouteError },
   {
     Component: RequireSession,
     ErrorBoundary: RouteError,

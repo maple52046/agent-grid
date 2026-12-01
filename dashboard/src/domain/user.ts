@@ -1,4 +1,4 @@
-import { utf8Length } from './text';
+import { codePointLength } from './text';
 
 /** A user's role: admins manage every user, agent, and channel. */
 export type Role = 'user' | 'admin';
@@ -42,12 +42,33 @@ export interface UsersApi {
   updateUser(id: string, patch: UserPatch): Promise<User>;
   /** Replaces the password of the user `id`. */
   resetPassword(id: string, password: string): Promise<void>;
+  /** Fetches whether self sign-up is open and who decided. */
+  getSignupSettings(): Promise<SignupSettings>;
+  /** Opens or closes self sign-up, overriding the deployment's default. */
+  setSignup(enabled: boolean): Promise<SignupSettings>;
+  /** Drops the admins' choice so the deployment's default applies again. */
+  resetSignup(): Promise<SignupSettings>;
 }
 
-/** Inclusive bounds of a password's length in UTF-8 bytes. */
-export const PASSWORD_BYTES = { min: 8, max: 256 } as const;
+/**
+ * The policy for new passwords: a length in characters and how many of
+ * digits, uppercase letters, lowercase letters, and symbols they must mix.
+ */
+export const PASSWORD_RULES = {
+  minChars: 6,
+  maxChars: 36,
+  minKinds: 2,
+} as const;
 
-const USERNAME_PATTERN = /^[a-z0-9][a-z0-9_-]{1,31}$/;
+/** Describes {@link PASSWORD_RULES} for a form's helper text. */
+export const PASSWORD_HINT = `${PASSWORD_RULES.minChars}–${PASSWORD_RULES.maxChars} characters, mixing at least ${PASSWORD_RULES.minKinds} of digits, uppercase, lowercase, and symbols.`;
+
+/** Describes the username rules for a form's helper text. */
+export const USERNAME_HINT =
+  '2–12 letters or digits, saved in lowercase. It prefixes the names of your agents and channels and cannot be changed later.';
+
+// Applies after normalizeUsername.
+const USERNAME_PATTERN = /^[a-z0-9]{2,12}$/;
 
 // System channels share the namespace of usernames, so these stay free for
 // them and for future namespace kinds.
@@ -71,30 +92,65 @@ export function displayNameOf(user: User): string {
 }
 
 /**
- * Explains why `username` would be rejected by the server, or returns
- * `undefined` when it is acceptable.
+ * Returns the form in which the server stores `username`: trimmed and
+ * lowercase, so "Alice" and "alice" name the same user.
+ */
+export function normalizeUsername(username: string): string {
+  return username.trim().toLowerCase();
+}
+
+/**
+ * Explains why `username`, as typed, would be rejected by the server, or
+ * returns `undefined` when it is acceptable.
  */
 export function usernameProblem(username: string): string | undefined {
-  if (!USERNAME_PATTERN.test(username)) {
-    return 'Use 2–32 characters: lowercase letters, digits, "-" or "_", starting with a letter or digit.';
+  const name = normalizeUsername(username);
+  if (!USERNAME_PATTERN.test(name)) {
+    return 'Use 2–12 letters or digits.';
   }
-  if (RESERVED_USERNAMES.has(username)) {
-    return `"${username}" is reserved.`;
+  if (RESERVED_USERNAMES.has(name)) {
+    return `"${name}" is reserved.`;
   }
   return undefined;
 }
 
+function passwordKinds(password: string): number {
+  const kinds = new Set<string>();
+  for (const ch of password) {
+    if (ch >= '0' && ch <= '9') kinds.add('digit');
+    else if (ch >= 'A' && ch <= 'Z') kinds.add('upper');
+    else if (ch >= 'a' && ch <= 'z') kinds.add('lower');
+    else kinds.add('symbol');
+  }
+  return kinds.size;
+}
+
 /**
- * Explains why `password` would be rejected by the server, or returns
- * `undefined` when it is acceptable.
+ * Explains why the new password `password` would be rejected by the server,
+ * or returns `undefined` when it is acceptable. Length counts characters, as
+ * the server does, not UTF-16 code units.
  */
 export function passwordProblem(password: string): string | undefined {
-  const bytes = utf8Length(password);
-  if (bytes < PASSWORD_BYTES.min) {
-    return `Use at least ${PASSWORD_BYTES.min} characters.`;
+  const chars = codePointLength(password);
+  if (chars < PASSWORD_RULES.minChars) {
+    return `Use at least ${PASSWORD_RULES.minChars} characters.`;
   }
-  if (bytes > PASSWORD_BYTES.max) {
-    return `Use at most ${PASSWORD_BYTES.max} bytes.`;
+  if (chars > PASSWORD_RULES.maxChars) {
+    return `Use at most ${PASSWORD_RULES.maxChars} characters.`;
+  }
+  if (passwordKinds(password) < PASSWORD_RULES.minKinds) {
+    return `Mix at least ${PASSWORD_RULES.minKinds} of digits, uppercase, lowercase, and symbols.`;
   }
   return undefined;
+}
+
+/** Whether self sign-up is open, and who decided. */
+export interface SignupSettings {
+  enabled: boolean;
+  /** The deployment's setting, which applies while `source` is `default`. */
+  deploymentDefault: boolean;
+  source: 'default' | 'admin';
+  /** The admin who chose, while `source` is `admin`. */
+  updatedBy?: string;
+  updatedAt?: Date;
 }
