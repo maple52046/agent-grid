@@ -1,5 +1,14 @@
 # The agentgrid client
 
+## Get an account
+
+An admin creates your account, or, when self sign-up is on, you create it from
+the dashboard's sign-in page ("Create an account"). Choose the username with
+care: 2–12 letters or digits, stored in lowercase, it prefixes your agents and
+channels (`alice/reviewer`) and cannot be changed later. If an admin chose your
+password, the dashboard suggests replacing it at your next sign-in, and
+`agentgrid connect --username` reminds you too.
+
 ## Connect a machine
 
 ```sh

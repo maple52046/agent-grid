@@ -25,7 +25,9 @@ make dashboard build                 # needs Go 1.26 and Node 24
 ./dist/agentgrid-server serve --listen_addr :18080
 ```
 
-Open `http://<host>:18080`, sign in, and create users. On each agent's machine:
+Open `http://<host>:18080`, sign in, and create users on the Users page, or
+turn on self sign-up there so people create their own accounts (see
+[Accounts](docs/guide/deployment.md#accounts)). On each agent's machine:
 
 ```sh
 agentgrid connect http://<host>:18080          # approve the code in the dashboard
